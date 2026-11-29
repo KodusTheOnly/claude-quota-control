@@ -34,6 +34,12 @@ function autoReadSkip({ inActive = true, activeOnly = true, idleState = "active"
   if (idlePause && (idleState === "idle" || idleState === "locked")) return "idle";
   return null;
 }
+// A turn skipped as "idle" waits a whole interval for the next one, so while it is paused that way main.js asks the
+// system this often whether the user is back (no reading, only the local idle state) and reads at once when so
+const IDLE_CHECK_MS = 30 * 1000;
+function backFromIdle(paused, idleState) {
+  return paused === "idle" && idleState === "active";
+}
 // While the 5-hour session is at its limit nothing can change but by hand, so the timer waits for the session's reset
 // and reads LOCK_RESUME_AFTER after it. Returns when to read again (ms), or null when the session is not locked.
 // fiveHour: { used, resetsAt } from the last reading. With extra usage that can still be spent the limit does not stop
@@ -140,4 +146,4 @@ function normalizeAccelerator(input) {
   return ["Ctrl", "Alt", "Shift"].filter((m) => mods.has(m)).concat(key).join("+");
 }
 
-module.exports = { MIN_GAP, FOCUS_GAP, TIMER_EVERY, TIMER_MAX_FAILS, timerVerdict, AUTO_READ_CHOICES, SMART_MIN, autoReadEvery, autoReadDelay, autoReadSkip, inActiveHours, LOCK_RESUME_AFTER, extraCoversLimit, sessionLockedUntil, NO_READING_AFTER, NO_READING_CHECK, noReadingReminderDue, MANUAL_REASONS, AUTO_REASONS, decide, createRefreshPolicy, normalizeAccelerator };
+module.exports = { MIN_GAP, FOCUS_GAP, TIMER_EVERY, TIMER_MAX_FAILS, timerVerdict, AUTO_READ_CHOICES, SMART_MIN, autoReadEvery, autoReadDelay, autoReadSkip, IDLE_CHECK_MS, backFromIdle, inActiveHours, LOCK_RESUME_AFTER, extraCoversLimit, sessionLockedUntil, NO_READING_AFTER, NO_READING_CHECK, noReadingReminderDue, MANUAL_REASONS, AUTO_REASONS, decide, createRefreshPolicy, normalizeAccelerator };

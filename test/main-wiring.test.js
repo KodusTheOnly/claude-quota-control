@@ -108,6 +108,7 @@ async function loadMain(t, { settings = {}, files = null, shortcutAvailable = tr
       getDisplayNearestPoint: () => ({ workArea: area, bounds: area }),
       getPrimaryDisplay: () => ({ workArea: area, bounds: area }),
     }),
+    powerMonitor: Object.assign(new EventEmitter(), { getSystemIdleState: () => "active" }),
     net: { isOnline: () => true, fetch: async () => ({ ok: false }) },
     dialog,
     session: { fromPartition: () => ({}) },

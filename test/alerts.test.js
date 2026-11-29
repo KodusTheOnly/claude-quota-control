@@ -94,7 +94,7 @@ test("the same session gives the same notice key, whatever the fraction of a sec
 test("a week reset that only moved by a fraction of a second is not saved again", () => {
   const sb = load();
   const saved = [];
-  const R = at(28, 8); // ahead of now, so no summary of an ended week is due
+  const R = Date.now() + 3 * 864e5; // ahead of now, so no summary of an ended week is due
   vm.runInContext("(s, q) => { state.settings = s; Object.assign(api, q); }", sb)(
     { weekSeen: R, notifyAll: true },
     { setSettings: async (p) => { saved.push(p); return { ...p }; }, notify: () => {} },

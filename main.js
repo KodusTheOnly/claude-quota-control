@@ -13,7 +13,7 @@ const claude = require("./claude-sync");
 const { readActivity } = require("./claude-activity");
 const i18n = require("./renderer/i18n.js");
 const { setupUpdates } = require("./updater");
-const { createRefreshPolicy, normalizeAccelerator, timerVerdict, MIN_GAP, AUTO_READ_CHOICES, autoReadEvery, autoReadDelay, autoReadSkip, inActiveHours, sessionLockedUntil, noReadingReminderDue, NO_READING_CHECK } = require("./refresh-policy");
+const { createRefreshPolicy, normalizeAccelerator, timerVerdict, MIN_GAP, AUTO_READ_CHOICES, autoReadEvery, autoReadDelay, autoReadSkip, IDLE_CHECK_MS, backFromIdle, inActiveHours, sessionLockedUntil, noReadingReminderDue, NO_READING_CHECK } = require("./refresh-policy");
 
 const SLUG = "claude-quota-control";
 const BACKUP_SUFFIX = ".quota-control-backup";
@@ -372,7 +372,7 @@ function requestSync(reason) {
 // when Claude asks for a login or a check, or after a few failed readings in a row. It can skip its readings outside
 // the active hours and while the PC is idle or locked. One timeout at a time, set again after each turn.
 const IDLE_AFTER_S = 5 * 60; // the PC counts as idle after this long without input
-const autoRead = { timer: null, fails: 0, since: 0, nextAt: null, paused: null, hot: false, pauseUntil: 0, log: [] };
+const autoRead = { timer: null, idleWatch: null, fails: 0, since: 0, nextAt: null, paused: null, hot: false, pauseUntil: 0, log: [] };
 const AUTO_LOG_KEEP = 12; // the last readings, any kind, for the Refresh menu: when, and whether it worked. Memory only.
 const AUTO_PAUSE_MS = 60 * 60 * 1000; // "Pause for 1 hour" in the Refresh menu
 
@@ -399,6 +399,7 @@ function applyAutoRead({ restart = true } = {}) {
     autoRead.paused = null;
     autoRead.pauseUntil = 0;
     autoRead.fails = 0;
+    watchIdle();
     sendAutoReadState();
     return;
   }
@@ -414,7 +415,33 @@ function applyAutoRead({ restart = true } = {}) {
     autoRead.paused = "session";
   } else if (autoRead.paused === "session") autoRead.paused = null;
   autoRead.timer = setTimeout(autoReadTurn, autoRead.nextAt - Date.now());
+  watchIdle();
   sendAutoReadState();
+}
+
+function systemIdleState() {
+  return powerMonitor && powerMonitor.getSystemIdleState ? powerMonitor.getSystemIdleState(IDLE_AFTER_S) : "unknown";
+}
+// Only while a turn was skipped as idle: looks every IDLE_CHECK_MS whether the user is back
+function watchIdle() {
+  if (autoRead.paused !== "idle") {
+    clearInterval(autoRead.idleWatch);
+    autoRead.idleWatch = null;
+    return;
+  }
+  if (autoRead.idleWatch) return;
+  autoRead.idleWatch = setInterval(() => {
+    if (backFromIdle(autoRead.paused, systemIdleState())) resumeFromIdle();
+  }, IDLE_CHECK_MS);
+  autoRead.idleWatch.unref();
+}
+// The user is back (input again, the screen unlocked, the PC awake): take the turn now instead of a whole interval
+// later. The turn checks everything again, so a PC still idle or locked stays paused.
+function resumeFromIdle() {
+  if (autoRead.paused !== "idle" || autoRead.pauseUntil > Date.now() || !autoReadEvery(loadSettings())) return;
+  clearInterval(autoRead.idleWatch);
+  autoRead.idleWatch = null;
+  autoReadTurn();
 }
 
 function autoReadTurn() {
@@ -422,11 +449,10 @@ function autoReadTurn() {
   if (autoRead.pauseUntil > Date.now()) return applyAutoRead(); // paused from the Refresh menu: wait it out
   autoRead.pauseUntil = 0;
   if (sessionLockedUntil({ fiveHour: s.manual && s.manual.fiveHour, extra: s.extra }, Date.now())) return applyAutoRead({ restart: false }); // still locked
-  const idleState = powerMonitor && powerMonitor.getSystemIdleState ? powerMonitor.getSystemIdleState(IDLE_AFTER_S) : "unknown";
   autoRead.paused = autoReadSkip({
     inActive: inActiveHours(new Date(), cleanActiveHours(s.activeHours)),
     activeOnly: s.autoReadActiveOnly !== false,
-    idleState,
+    idleState: systemIdleState(),
     idlePause: s.autoReadIdlePause !== false,
   });
   if (!autoRead.paused) requestSync("timer");
@@ -1400,6 +1426,7 @@ if (!app.requestSingleInstanceLock()) {
     watchData();
     applyShortcut();
     applyAutoRead();
+    for (const event of ["unlock-screen", "resume"]) powerMonitor.on(event, resumeFromIdle);
     setInterval(() => checkNoReading().catch(() => {}), NO_READING_CHECK).unref(); // never what keeps the app alive
     if (loadSettings().miniWindow) startStrip();
     setupUpdates({

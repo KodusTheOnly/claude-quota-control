@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { MIN_GAP, FOCUS_GAP, TIMER_EVERY, TIMER_MAX_FAILS, timerVerdict, decide, createRefreshPolicy, normalizeAccelerator, autoReadEvery, autoReadDelay, autoReadSkip, inActiveHours } = require("../refresh-policy");
+const { MIN_GAP, FOCUS_GAP, TIMER_EVERY, TIMER_MAX_FAILS, timerVerdict, decide, createRefreshPolicy, normalizeAccelerator, autoReadEvery, autoReadDelay, autoReadSkip, IDLE_CHECK_MS, backFromIdle, inActiveHours } = require("../refresh-policy");
 
 const MIN = 60 * 1000;
 const NOW = 1_000_000_000_000;
@@ -128,6 +128,15 @@ test("auto read: a due reading is skipped outside the active hours and while the
   assert.equal(autoReadSkip({ idleState: "locked" }), "idle");
   assert.equal(autoReadSkip({ idleState: "locked", idlePause: false }), null);
   assert.equal(autoReadSkip({ idleState: "unknown" }), null);
+});
+
+test("auto read: an idle pause ends as soon as the PC is active again, and only then", () => {
+  assert.equal(backFromIdle("idle", "active"), true);
+  assert.equal(backFromIdle("idle", "idle"), false);
+  assert.equal(backFromIdle("idle", "locked"), false);
+  assert.equal(backFromIdle("idle", "unknown"), false);
+  for (const paused of [null, "hours", "session", "user"]) assert.equal(backFromIdle(paused, "active"), false, String(paused));
+  assert.ok(IDLE_CHECK_MS >= 10 * 1000 && IDLE_CHECK_MS <= 60 * 1000);
 });
 
 test("auto read: active hours, also across midnight", () => {
