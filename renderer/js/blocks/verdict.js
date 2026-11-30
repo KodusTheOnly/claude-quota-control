@@ -101,10 +101,11 @@ function fitChips() {
     r.classList.remove("hidden", "bare");
     if (r.dataset.full) r.querySelector(".cv").textContent = r.dataset.full;
   });
-  for (const r of rows) {
-    if (wide(r)) r.classList.add("bare");
-    if (r.dataset.short && wide(r)) r.querySelector(".cv").textContent = r.dataset.short;
-  }
+  // Each row is as wide as the box whatever the others hold, so all rows are measured at once, then changed: one
+  // layout per pass instead of one per row
+  const wideRows = rows.filter(wide);
+  wideRows.forEach((r) => r.classList.add("bare"));
+  wideRows.filter((r) => r.dataset.short && wide(r)).forEach((r) => (r.querySelector(".cv").textContent = r.dataset.short));
   box.classList.remove("none");
   for (let i = rows.length - 1; i >= 0 && box.scrollHeight > box.clientHeight; i--) rows[i].classList.add("hidden");
   box.classList.toggle("none", rows.length > 0 && rows.every((r) => r.classList.contains("hidden"))); // no room for a row: no rule either

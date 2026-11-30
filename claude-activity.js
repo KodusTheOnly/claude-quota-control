@@ -8,8 +8,6 @@ const fs = require("fs");
 const path = require("path");
 const readline = require("readline");
 
-const HOUR = 3600000;
-
 // Local hour a timestamp falls in, as the start of that hour in ms
 function hourStart(ms) {
   const d = new Date(ms);
@@ -47,7 +45,7 @@ function listLogFiles(dir, sinceMs, out = []) {
 }
 
 // One answer can be written as several lines that repeat the same message id and usage: counted once.
-async function scanFile(file, sinceMs, untilMs) {
+async function scanFile(file, sinceMs) {
   const seen = new Map(); // message id -> { at, weight }
   const rl = readline.createInterface({ input: fs.createReadStream(file, { encoding: "utf8" }), crlfDelay: Infinity });
   for await (const line of rl) {
@@ -61,7 +59,7 @@ async function scanFile(file, sinceMs, untilMs) {
     const msg = obj && obj.message;
     if (!msg || obj.type !== "assistant" || !msg.usage || typeof msg.id !== "string") continue;
     const at = Date.parse(obj.timestamp);
-    if (!Number.isFinite(at) || at < sinceMs || at > untilMs) continue;
+    if (!Number.isFinite(at) || at < sinceMs) continue;
     const weight = weightOf(msg.usage);
     const prev = seen.get(msg.id);
     // The last line of a streamed answer has the final counts
@@ -71,24 +69,26 @@ async function scanFile(file, sinceMs, untilMs) {
 }
 
 // Returns Map(hour start ms -> weight) for the answers written between sinceMs and untilMs.
-// `cache` (a Map the caller keeps) lets unchanged files be skipped on the next call.
+// `cache` (a Map the caller keeps) lets unchanged files be skipped on the next call. A file is read again only when it
+// changes or the start moves; the end is applied here, so the hour turning does not mean reading every log again.
 async function readActivity({ dir, sinceMs, untilMs = Date.now(), cache = new Map() }) {
   const hours = new Map();
   for (const f of listLogFiles(dir, sinceMs)) {
-    const key = `${sinceMs}|${untilMs - (untilMs % HOUR)}`;
+    const key = String(sinceMs);
     let rows;
     const hit = cache.get(f.file);
     if (hit && hit.mtimeMs === f.mtimeMs && hit.size === f.size && hit.key === key) {
       rows = hit.rows;
     } else {
       try {
-        rows = await scanFile(f.file, sinceMs, untilMs);
+        rows = await scanFile(f.file, sinceMs);
       } catch {
         continue;
       }
       cache.set(f.file, { mtimeMs: f.mtimeMs, size: f.size, key, rows });
     }
     for (const r of rows) {
+      if (r.at > untilMs) continue;
       const h = hourStart(r.at);
       hours.set(h, (hours.get(h) || 0) + r.weight);
     }

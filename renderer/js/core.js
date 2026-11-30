@@ -30,7 +30,14 @@ const pad = (n) => String(n).padStart(2, "0");
 const round2 = (n) => Math.round(n * 100) / 100;
 // Numbers are written the way the app's language writes them: 1.5 in English, 1,5 in Portuguese
 const numLocale = () => (I18N.getLang() === "pt-BR" ? "pt-BR" : "en-US");
-const fmtNum = (n, min = 0, max = 2) => n.toLocaleString(numLocale(), { minimumFractionDigits: min, maximumFractionDigits: max });
+// One formatter per language and precision, made once: building one on every call was a good part of a render
+const numFormats = new Map();
+const fmtNum = (n, min = 0, max = 2) => {
+  const key = `${numLocale()}|${min}|${max}`;
+  let f = numFormats.get(key);
+  if (!f) numFormats.set(key, (f = new Intl.NumberFormat(numLocale(), { minimumFractionDigits: min, maximumFractionDigits: max })));
+  return f.format(n);
+};
 
 function dayKey(ms) {
   const d = new Date(ms);

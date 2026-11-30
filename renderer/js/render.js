@@ -1,5 +1,11 @@
 // Full render
 
+let overviewBehind = false; // a render ran while the window was hidden, so the Overview is not drawn up to date
+let behindFresh = false; // and one of them brought a new reading
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && overviewBehind) render({ fresh: behindFresh });
+});
+
 function render(opts = {}) {
   const src = pickSource();
   const banner = $("banner");
@@ -22,6 +28,23 @@ function render(opts = {}) {
 
   $("setup").classList.add("hidden");
   const m = compute(src);
+
+  // Hidden (in the tray, minimized, covered): only what reaches outside the window is kept up to date (the plan when
+  // it follows the usual week, the tray icon, the card and the strip, the alerts, the auto read hint). The Overview
+  // is drawn again when it shows, with a new reading's motion if one came meanwhile.
+  if (document.hidden) {
+    overviewBehind = true;
+    behindFresh = behindFresh || Boolean(opts.fresh);
+    lastM = m; // what a click opens right after the window shows (Type it in) starts from the current numbers
+    applyAutoWeights(m);
+    updateTray(m);
+    publishSummary(m, src);
+    checkAlerts(m, opts.fresh, src);
+    sendAutoReadHint(m);
+    return;
+  }
+  overviewBehind = false;
+  behindFresh = false;
   if (m.rolled) {
     banner.textContent = t("banner.rolled", { when: fmtWhen(m.rolled, m.now) });
     banner.classList.remove("hidden");

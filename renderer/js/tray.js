@@ -62,9 +62,15 @@ function updateTray(m) {
       + (m.five ? `\n${t("tray.session", { pct: pct(m.five.used) })}` : "")
       + `\n${t("tray.week", { pct: pct(m.w.used) })}\n${m.reserveMode ? t("tray.todayReserve", { pct: pct(m.spent) }) : m.dayOff ? t("tray.todayOff", { pct: pct(m.spent) }) : t("tray.today", { pct: pct(m.todayRatio * 100) })}\n${t("tray.updated", { ago: ago(lastUpdate()) })}`;
   }
-  const images = TRAY_SIZES.map((size) => ({ scale: size / 16, dataUrl: drawTrayIcon(size, color, label, fraction) }));
+  // Six sizes drawn and encoded take a while: they are drawn again only when the icon changes, while the tooltip
+  // (its "updated ... ago" moves every minute) is sent whenever it differs
+  const iconKey = `${color}|${label}|${Math.round(fraction * 1000)}`;
+  if (iconKey === trayLast.icon && tooltip === trayLast.tooltip) return;
+  const images = iconKey === trayLast.icon ? undefined : TRAY_SIZES.map((size) => ({ scale: size / 16, dataUrl: drawTrayIcon(size, color, label, fraction) }));
+  trayLast = { icon: iconKey, tooltip };
   api.setTray({ images, tooltip });
 }
+let trayLast = { icon: null, tooltip: null };
 
 // Summary for the tray card and the taskbar strip. Both windows only draw what is in here, so every word
 // and every number they show is decided in this one place.

@@ -32,6 +32,28 @@ test("counts each answer once per hour, from timestamps and token counts only", 
   }
 });
 
+test("an unchanged log is not read again when the end moves, and the end still applies", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cqc-logs-"));
+  try {
+    const file = path.join(dir, "a.jsonl");
+    const at = new Date(2026, 10, 4, 14, 20).getTime();
+    fs.writeFileSync(
+      file,
+      line({ type: "assistant", timestamp: new Date(at).toISOString(), message: { id: "m1", usage: { output_tokens: 3 } } }) +
+        line({ type: "assistant", timestamp: new Date(at + 2 * 3600000).toISOString(), message: { id: "m2", usage: { output_tokens: 4 } } })
+    );
+    const cache = new Map();
+    const early = await readActivity({ dir, sinceMs: at - 3600000, untilMs: at + 3600000, cache });
+    assert.deepEqual([...early.values()], [3], "the answer after the end is left out");
+    const rows = cache.get(file).rows;
+    const later = await readActivity({ dir, sinceMs: at - 3600000, untilMs: at + 5 * 3600000, cache });
+    assert.equal(cache.get(file).rows, rows, "an hour later the file is not scanned again");
+    assert.deepEqual([...later.values()], [3, 4]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a missing folder is not an error", async () => {
   const hours = await readActivity({ dir: path.join(os.tmpdir(), "cqc-does-not-exist"), sinceMs: 0 });
   assert.equal(hours.size, 0);

@@ -140,12 +140,14 @@ function renameWithRetry(from, to) {
 
 // Writes a temporary file, makes sure it is on disk, then renames it over the real one.
 // keepPrevious: the version being replaced stays next to it as <file>.bak
-function writeJson(file, value, { keepPrevious = false } = {}) {
+// compact: on one line, for the app's own settings (the readings log makes it large and it is written after every
+// reading); files people may open, like Claude Code's settings, stay indented
+function writeJson(file, value, { keepPrevious = false, compact = false } = {}) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = file + ".tmp";
   const fd = fs.openSync(tmp, "w");
   try {
-    fs.writeSync(fd, JSON.stringify(value, null, 2));
+    fs.writeSync(fd, compact ? JSON.stringify(value) : JSON.stringify(value, null, 2));
     fs.fsyncSync(fd);
   } finally {
     fs.closeSync(fd);
@@ -183,7 +185,7 @@ function readSettingsFile() {
   }
   const previous = readJson(SETTINGS_BAK);
   const recovered = isPlainObject(previous) ? previous : {};
-  writeJson(SETTINGS_FILE, recovered); // from here on the file reads again, so this runs once
+  writeJson(SETTINGS_FILE, recovered, { compact: true }); // from here on the file reads again, so this runs once
   settingsRecovery = { kind: isPlainObject(previous) ? "restored" : "reset", copy };
   return recovered;
 }
@@ -194,7 +196,7 @@ function loadSettings() {
 
 function saveSettings(next) {
   snapshotSettings("daily");
-  writeJson(SETTINGS_FILE, next, { keepPrevious: true });
+  writeJson(SETTINGS_FILE, next, { keepPrevious: true, compact: true });
   return next;
 }
 
@@ -283,6 +285,9 @@ function createWindow() {
     maxHeight: WIN_MAX.height,
     useContentSize: true,
     show: false,
+    // Started hidden (with Windows), the page must know it is not on screen, or its looping animations keep the GPU
+    // busy for a window nobody sees. Without this a window that was never shown counts as visible.
+    paintWhenInitiallyHidden: !startHidden,
     title: i18n.t("app.name"),
     icon: path.join(__dirname, "assets", "icon.png"),
     backgroundColor: frame.color,
@@ -558,15 +563,32 @@ function placePopup(anchor) {
 }
 
 let popupAnchor; // where the card was opened from, so a resize keeps it in place
+let popupDrawing = false; // the card was just made and has not drawn yet
 
+// The card is made on its first click, not at start (one process less for whoever never opens it). That first time it
+// shows once its page has drawn, so it never opens empty.
 function togglePopup(anchor) {
-  if (!popup || popup.isDestroyed()) createPopup();
+  if (!popup || popup.isDestroyed()) {
+    createPopup();
+    popupDrawing = true;
+    popup.once("ready-to-show", () => {
+      popupDrawing = false;
+      openPopup(anchor);
+    });
+    return;
+  }
+  if (popupDrawing) return; // a second click while it is being made
   if (popup.isVisible()) {
     hidePopup();
     return;
   }
   // Clicking the icon blurs the card before we get here: do not reopen it right away
   if (Date.now() - popupHiddenAt < 250) return;
+  openPopup(anchor);
+}
+
+function openPopup(anchor) {
+  if (!popup || popup.isDestroyed()) return;
   popupAnchor = anchor && anchor.x !== undefined ? anchor : undefined;
   placePopup(popupAnchor);
   if (lastSummary) popup.webContents.send("summary", lastSummary);
@@ -632,6 +654,10 @@ function placeStrip() {
   strip.moveTop();
 }
 
+function keepStripOnTop() {
+  if (strip && !strip.isDestroyed() && !fullscreenBusy && strip.isVisible()) strip.moveTop();
+}
+
 // Asks Windows every few seconds whether an app is full screen (game, video, presentation)
 function startProbe() {
   if (probe || process.platform !== "win32") return;
@@ -644,10 +670,15 @@ function startProbe() {
     probe = null;
     return;
   }
+  // The whole placement (settings read, bounds, size limits) runs only when the answer changes; the other ticks just
+  // keep the strip above the taskbar, which comes back on top when it is clicked
   probe.stdout.on("data", (buf) => {
     const last = String(buf).trim().split(/\s+/).pop();
-    fullscreenBusy = last === "2" || last === "3" || last === "4";
-    placeStrip();
+    const busy = last === "2" || last === "3" || last === "4";
+    if (busy !== fullscreenBusy) {
+      fullscreenBusy = busy;
+      placeStrip();
+    } else keepStripOnTop();
   });
   probe.on("error", () => {
     probe = null;
@@ -837,8 +868,23 @@ handle("shortcut-status", () => ({ state: shortcutState, keys: registeredKeys })
 on("renderer-ready", () => {
   if (rendererIsReady) return;
   rendererIsReady = true;
+  startQueuedStrip();
   if (!startHidden) requestSync("open");
 });
+
+// The strip waits for the main window's first render, so it does not compete with it at start, and it then has the
+// numbers to show at once. Should the window never say it is ready, it comes a few seconds later anyway.
+let stripQueue = null;
+function queueStrip() {
+  stripQueue = setTimeout(startQueuedStrip, 5000);
+  if (stripQueue.unref) stripQueue.unref();
+}
+function startQueuedStrip() {
+  if (!stripQueue) return;
+  clearTimeout(stripQueue);
+  stripQueue = null;
+  if (loadSettings().miniWindow) startStrip();
+}
 
 // Data
 
@@ -1422,13 +1468,12 @@ if (!app.requestSingleInstanceLock()) {
     refreshLoginItem();
     createWindow();
     createTray();
-    createPopup();
     watchData();
     applyShortcut();
     applyAutoRead();
     for (const event of ["unlock-screen", "resume"]) powerMonitor.on(event, resumeFromIdle);
     setInterval(() => checkNoReading().catch(() => {}), NO_READING_CHECK).unref(); // never what keeps the app alive
-    if (loadSettings().miniWindow) startStrip();
+    if (loadSettings().miniWindow) queueStrip();
     setupUpdates({
       handle,
       loadSettings,
@@ -1443,6 +1488,7 @@ if (!app.requestSingleInstanceLock()) {
     quitting = true;
     stopProbe();
     clearTimeout(autoRead.timer);
+    clearTimeout(stripQueue);
   });
   app.on("will-quit", () => globalShortcut.unregisterAll());
 

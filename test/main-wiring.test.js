@@ -46,7 +46,8 @@ class FakeWindow extends EventEmitter {
 // files: raw contents for the app data folder ({ "settings.json": "..." }), in place of `settings`
 // dialog: stand-ins for the save, open and question dialogs (export and import)
 // notifications: true to have notifications supported (they are recorded in `notes`)
-async function loadMain(t, { settings = {}, files = null, shortcutAvailable = true, dialog = {}, notifications = false } = {}) {
+// hidden: started with Windows (the --hidden argument)
+async function loadMain(t, { settings = {}, files = null, shortcutAvailable = true, dialog = {}, notifications = false, hidden = false } = {}) {
   t.mock.timers.enable({ apis: ["Date"], now: T0 });
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), "cqc-main-"));
   if (files) for (const [name, body] of Object.entries(files)) fs.writeFileSync(path.join(userData, name), body);
@@ -137,11 +138,14 @@ async function loadMain(t, { settings = {}, files = null, shortcutAvailable = tr
     if (request === "child_process") return fakeChildProcess; // the strip's full screen check must not start a real PowerShell
     return original.call(this, request, parent, isMain);
   };
+  const argv = process.argv;
+  if (hidden) process.argv = [...argv, "--hidden"];
   try {
     delete require.cache[MAIN];
     require(MAIN);
   } finally {
     Module._load = original;
+    process.argv = argv;
   }
   await new Promise((resolve) => setImmediate(resolve)); // lets app.whenReady().then(...) run
 
@@ -153,7 +157,15 @@ async function loadMain(t, { settings = {}, files = null, shortcutAvailable = tr
 
   const win = windows[0];
   return {
-    win, popup: windows[1], windows, opened, loginItems, notes, spawned, tray: trays[0], ipc, appEvents, shortcuts, userData,
+    win, windows, opened,
+    // The tray card is made on its first click, the strip after the window's first render
+    get popup() { return windows.find((w) => w.opts.transparent); },
+    get strip() { return windows.find((w) => w.opts.focusable === false); },
+    openAll: () => {
+      ipc.on["renderer-ready"]();
+      trays[0].emit("click");
+      windows.find((w) => w.opts.transparent).emit("ready-to-show");
+    }, loginItems, notes, spawned, tray: trays[0], ipc, appEvents, shortcuts, userData,
     menu: () => lastMenu,
     requests: () => win.webContents.sent.filter(([ch]) => ch === "sync-request").map(([, payload]) => payload),
     key: (input) => {
@@ -223,7 +235,9 @@ test("the tray menu Refresh item is a manual refresh", async (t) => {
 test("opening the tray card reads quietly, at most once a minute", async (t) => {
   const app = await loadMain(t, { settings: CONNECTED });
   app.ipc.on["renderer-ready"]();
-  app.tray.emit("click"); // opens the card
+  app.tray.emit("click"); // makes the card, which opens once it has drawn
+  assert.equal(app.popup.shown, false, "not before its page has drawn");
+  app.popup.emit("ready-to-show");
   assert.equal(app.popup.shown, true);
   assert.equal(app.requests().length, 1, "just opened the app, so the card does not read again");
   app.popup.hide();
@@ -350,6 +364,7 @@ test("an older settings file without the new keys still loads with them off", as
 
 test("no app window can be navigated away from its own page", async (t) => {
   const app = await loadMain(t, { settings: { miniWindow: true } });
+  app.openAll();
   assert.equal(app.windows.length, 3, "window, tray card and strip");
   for (const w of app.windows) {
     let prevented = false;
@@ -360,6 +375,7 @@ test("no app window can be navigated away from its own page", async (t) => {
 
 test("links that open a new window go to the browser only when they are https", async (t) => {
   const app = await loadMain(t, { settings: { miniWindow: true } });
+  app.openAll();
   for (const w of app.windows) {
     for (const url of ["https://github.com/KodusTheOnly", "file:///C:/Windows/System32/calc.exe", "http://example.com", "javascript:alert(1)", "not a url"]) {
       assert.deepEqual(w.webContents.openHandler({ url }), { action: "deny" }, "never a new app window");
@@ -563,6 +579,7 @@ test("one daily copy is made on the first save of the day, and only a week of th
 
 test("a plain click on the strip does not pin it in place", async (t) => {
   const app = await loadMain(t, { settings: { miniWindow: true } });
+  app.ipc.on["renderer-ready"]();
   app.ipc.on["strip-drag"]({}, "start", 50, 1020);
   app.ipc.on["strip-drag"]({}, "end");
   assert.equal((await app.ipc.handle["get-settings"]()).stripPos, undefined, "still follows the taskbar");
@@ -570,6 +587,7 @@ test("a plain click on the strip does not pin it in place", async (t) => {
 
 test("dragging the strip saves where it was left", async (t) => {
   const app = await loadMain(t, { settings: { miniWindow: true } });
+  app.ipc.on["renderer-ready"]();
   app.ipc.on["strip-drag"]({}, "start", 50, 1020);
   app.ipc.on["strip-drag"]({}, "move", 450, 920);
   app.ipc.on["strip-drag"]({}, "end");
@@ -579,7 +597,8 @@ test("dragging the strip saves where it was left", async (t) => {
 
 test("if the full screen check stops while a game is full screen, the strip comes back", async (t) => {
   const app = await loadMain(t, { settings: { miniWindow: true } });
-  const strip = app.windows[2];
+  app.ipc.on["renderer-ready"]();
+  const strip = app.strip;
   strip.webContents.emit("did-finish-load");
   assert.equal(strip.isVisible(), true);
   const probe = app.spawned[0];
@@ -587,6 +606,29 @@ test("if the full screen check stops while a game is full screen, the strip come
   assert.equal(strip.isVisible(), false);
   probe.emit("exit", 1);
   assert.equal(strip.isVisible(), true);
+});
+
+test("the strip waits for the window's first render, and the card for its first click", async (t) => {
+  const app = await loadMain(t, { settings: { miniWindow: true } });
+  assert.equal(app.windows.length, 1, "only the main window at start");
+  app.ipc.on["renderer-ready"]();
+  assert.ok(app.strip, "the strip once the window has drawn");
+  assert.equal(app.popup, undefined, "no card before it is asked for");
+  app.tray.emit("click");
+  app.tray.emit("click"); // a second click while the card is being made changes nothing
+  app.popup.emit("ready-to-show");
+  assert.equal(app.popup.shown, true);
+  assert.equal(app.windows.length, 3);
+});
+
+test("a window started hidden knows it is not on screen", async (t) => {
+  const app = await loadMain(t, { hidden: true });
+  assert.equal(app.win.opts.paintWhenInitiallyHidden, false, "so its looping animations do not run for nobody");
+});
+
+test("a window opened normally paints before it shows, as before", async (t) => {
+  const app = await loadMain(t);
+  assert.equal(app.win.opts.paintWhenInitiallyHidden, true);
 });
 
 test("a notification click opens the window, and the notification is kept alive until then", async (t) => {
@@ -626,6 +668,7 @@ test("only the app's own windows are answered", async (t) => {
   app.ipc.on["open-usage"](stranger);
   assert.deepEqual(app.opened, [], "a message from elsewhere does nothing");
   // The tray card is one of the app's windows; a frame inside a window is not its top page
+  app.openAll();
   assert.equal(typeof (await app.ipc.handle["get-settings"]({ sender: app.popup.webContents })).language, "string");
   const top = {};
   assert.throws(() => app.ipc.handle["get-settings"]({ sender: Object.assign(app.win.webContents, { mainFrame: top }), senderFrame: {} }), /refused/);

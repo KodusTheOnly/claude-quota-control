@@ -5,17 +5,24 @@
 // The settings keep when the last check worked (lastUpdateCheck) and the version being installed (updateTo), so the
 // next start can say whether it worked.
 const { app, ipcMain, net } = require("electron");
-const { autoUpdater } = require("electron-updater");
 const i18n = require("./renderer/i18n.js");
 
 const REPO = "KodusTheOnly/claude-quota-control";
 const RELEASES_API = `https://api.github.com/repos/${REPO}/releases/latest`;
 const releaseUrl = (v) => `https://github.com/${REPO}/releases/tag/v${v}`;
 
-autoUpdater.autoDownload = false;
-autoUpdater.autoInstallOnAppQuit = false;
-autoUpdater.logger = null;
-autoUpdater.on("error", () => {}); // errors come back through the promises below
+// electron-updater (and what it brings along) is loaded on the first click, not at every start
+let loaded = null;
+function updater() {
+  if (!loaded) {
+    loaded = require("electron-updater").autoUpdater;
+    loaded.autoDownload = false;
+    loaded.autoInstallOnAppQuit = false;
+    loaded.logger = null;
+    loaded.on("error", () => {}); // errors come back through the promises below
+  }
+  return loaded;
+}
 
 // A release the app will offer: plain x.y.z and nothing else. The number is shown on screen and names what gets
 // installed, so anything unexpected in it (from a release edited by mistake, or by someone else) is not a version.
@@ -44,9 +51,9 @@ async function checkOnGitHub() {
 
 async function check() {
   installable = null;
-  if (autoUpdater.isUpdaterActive()) {
+  if (updater().isUpdaterActive()) {
     try {
-      const res = await autoUpdater.checkForUpdates();
+      const res = await updater().checkForUpdates();
       const version = res && res.updateInfo && res.updateInfo.version;
       if (isVersion(version)) {
         if (!newerThan(version, app.getVersion())) return { status: "latest", version };
@@ -81,18 +88,18 @@ function setupUpdates({ handle = ipcMain.handle.bind(ipcMain), loadSettings, sav
     busy = true;
     const version = installable; // the version this click is about, whatever a later check finds
     const onProgress = (p) => send("update-progress", Math.round((p && p.percent) || 0));
-    autoUpdater.on("download-progress", onProgress);
+    updater().on("download-progress", onProgress);
     try {
-      await autoUpdater.downloadUpdate();
+      await updater().downloadUpdate();
     } catch {
       busy = false;
       return { status: "error", url: releaseUrl(version) };
     } finally {
-      autoUpdater.off("download-progress", onProgress);
+      updater().off("download-progress", onProgress);
     }
     saveSettings({ ...loadSettings(), updateTo: version });
     // A moment for the window to show "Installing", then the app quits (before-quit lets the window close)
-    setTimeout(() => autoUpdater.quitAndInstall(true, true), 800);
+    setTimeout(() => updater().quitAndInstall(true, true), 800);
     return { status: "installing", version };
   });
 
