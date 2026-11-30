@@ -39,7 +39,7 @@ function renderChrome(src) {
   setText($("lampAgeTxt"), auto ? autoLampAge() : st === "fresh" && !failed ? `· ${lampAge(Date.now() - lastUpdate())}` : ""); // hidden by CSS where the header has no room for it
   $("lampAge").textContent = src ? t("hd.read", { time: fmtTime(lastUpdate()) }) : "";
   $("lampAge").title = src ? `${sourceLabel(src)} ${ago(lastUpdate())}` : "";
-  const connected = Boolean(state.settings.claudeConnected);
+  const connected = Boolean(state.settings && state.settings.claudeConnected); // the auto read state can arrive before the settings
   $("syncBtn").classList.toggle("hidden", !src || !connected);
   $("connectBtn").classList.toggle("hidden", !src || connected);
   document.querySelectorAll(".nav-btn").forEach((b) => {
