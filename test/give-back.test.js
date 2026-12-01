@@ -147,30 +147,29 @@ test("the projection's pace counts what was given back, and the end walks on fro
   assert.ok(m.proj.low >= 23);
 });
 
-test("after a give-back the expected line starts again from the drop and still ends at the goal", () => {
+test("after a give-back the plan by the end of the day starts again from the drop and still ends at the goal", () => {
   const now = at(2026, 10, 30, 20);
-  const m = run(now, friday(8), `({ exp: __m.lv.expected, plain: expectedUsed(${RESET}, ${now}, weights(), __m.g),
-    atDrop: expectedUsed(${RESET}, ${at(2026, 10, 30, 16)}, weights(), __m.g), s: paceSeries(__m) })`);
-  // From 20 at the drop, the rest of the plan scaled to the 80 points left
-  const want = 20 + ((m.plain - m.atDrop) * 80) / (100 - m.atDrop);
-  assert.ok(Math.abs(m.exp - want) < 1e-9, `${m.exp} vs ${want}`);
-  assert.ok(m.exp < m.plain);
-  const x16 = 2 + 16 / 24;
-  const i = m.s.expected.findIndex((p, k) => k > 0 && Math.abs(p.x - x16) < 1e-9 && Math.abs(m.s.expected[k - 1].x - x16) < 1e-9);
-  assert.ok(i > 0, "the line falls straight down at 16:00");
-  assert.ok(Math.abs(m.s.expected[i - 1].y - m.atDrop) < 1e-6);
-  assert.equal(m.s.expected[i].y, 20);
-  assert.equal(m.s.expected[m.s.expected.length - 1].y, 100);
+  const sat = at(2026, 10, 31, 12);
+  const m = run(now, friday(8), `({ exp: __m.lv.expected, before: expectedLine(__m)(${at(2026, 10, 30, 15)}),
+    friEnd: expectedUsed(${RESET}, ${at(2026, 10, 31)}, weights(), __m.g), satEnd: expectedUsed(${RESET}, ${at(2026, 11, 1)}, weights(), __m.g),
+    sat: expectedLine(__m)(${sat}), end: expectedLine(__m)(${RESET}) })`);
+  // The drop came today: the plan for the end of today starts again at 20
+  assert.ok(Math.abs(m.exp - 20) < 1e-9, String(m.exp));
+  assert.ok(Math.abs(m.before - m.friEnd) < 1e-9, "before the drop it is the plan's end of Friday");
+  // Saturday: the rest of the plan scaled to the 80 points left
+  const want = 20 + ((m.satEnd - m.friEnd) * 80) / (100 - m.friEnd);
+  assert.ok(Math.abs(m.sat - want) < 1e-9, `${m.sat} vs ${want}`);
+  assert.ok(Math.abs(m.end - 100) < 1e-9);
 });
 
-test("without a give-back the expected line is the plan's", () => {
+test("without a give-back the plan by the end of today is the plan's", () => {
   const data = friday(28);
   data.weekly.used = 43;
   data.days["2026-10-30"] = { spent: 15, budget: 14.3, endUsed: 43 };
   const now = at(2026, 10, 30, 20);
   const sb = load(now, { manual: data });
   sb.__src = { kind: "manual", data };
-  const r = plain(vm.runInContext(`(() => { const m = compute(__src); return [m.lv.expected, expectedUsed(${RESET}, ${now}, weights(), m.g)]; })()`, sb));
+  const r = plain(vm.runInContext(`(() => { const m = compute(__src); return [m.lv.expected, expectedUsed(${RESET}, ${at(2026, 10, 31)}, weights(), m.g)]; })()`, sb));
   assert.equal(r[0], r[1]);
 });
 

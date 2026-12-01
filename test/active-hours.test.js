@@ -110,15 +110,15 @@ test("the chart bends at the window's edges and the projection stays flat in the
   };
   vm.runInContext("var __m = compute(__src); var __s = paceSeries(__m);", sb);
   const s = ev(sb, "__s");
-  // Every point of the expected line rises or stays; a flat piece covers 01:00 to 09:00
-  for (let i = 1; i < s.expected.length; i++) assert.ok(s.expected[i].y >= s.expected[i - 1].y - 1e-9);
+  // The limits are one flat step per day from today on (no past day has a record here), never going backwards
   vm.runInContext(`var toXOf = (ms) => Math.round((startOfDay(ms) - startOfDay(${reset - 7 * 86400000})) / 86400000) + (ms - startOfDay(ms)) / 86400000;`, sb);
   const x = (ms) => ev(sb, `toXOf(${ms})`);
-  const yAt = (px) => s.expected.find((p) => Math.abs(p.x - px) < 1e-9);
-  const p1 = yAt(x(at(2026, 11, 6, 1)));
-  const p9 = yAt(x(at(2026, 11, 6, 9)));
-  assert.ok(p1 && p9, "points at 01:00 and 09:00");
-  near(p1.y, p9.y, "flat through the night");
+  assert.equal(s.limits[0].when, "today");
+  near(s.limits[0].y, ev(sb, "__m.limit"), "today's step is today's limit");
+  for (let i = 1; i < s.limits.length; i++) assert.ok(s.limits[i].y >= s.limits[i - 1].y - 1e-9);
+  near(s.limits[s.limits.length - 1].x1, s.span, "the steps end at the reset");
+  // No reading shows today's use yet, so there is no pace for today
+  assert.equal(s.today, null);
   // The projection starts flat (it is 03:00) and ends at the reset
   assert.equal(s.proj[0].y, 50);
   assert.equal(s.proj[1].y, 50);
@@ -141,7 +141,8 @@ test("without a window the chart and the numbers are the same as before", () => 
   vm.runInContext("state.settings.manual = __src.data; var __s = paceSeries(compute(__src));", sb);
   const s = ev(sb, "__s");
   assert.deepEqual(s.rest, [], "nothing shaded");
-  assert.deepEqual(s.expected.map((p) => Math.round(p.x * 1000) / 1000), [8 / 24, 1, 2, 3, 4, 5, 6, 7, 7 + 8 / 24].map((v) => Math.round(v * 1000) / 1000), "a point at each midnight");
+  // A step per day from today (Saturday) on, and the reset day's last hours
+  assert.deepEqual(s.limits.map((d) => [Math.round(d.x0 * 1000) / 1000, Math.round(d.x1 * 1000) / 1000]), [[4, 5], [5, 6], [6, 7], [7, Math.round((7 + 8 / 24) * 1000) / 1000]], "a step per day");
 });
 
 test("the collector and the app compute the same day budget with active hours", () => {

@@ -411,6 +411,40 @@ function activeHoursBetween(from, to, a = activeHours()) {
   if (!a) return (to - from) / HOUR;
   return weightPieces(from, to, [1, 1, 1, 1, 1, 1, 1], a).reduce((s, p) => s + p.to - p.from, 0) / HOUR;
 }
+
+// Where today's working day ends: the end of the last part of the active hours today (midnight without them),
+// never past the reset
+function todayEnd(now, resetsAt, a = activeHours()) {
+  const d = new Date(now);
+  const midnight = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+  const end = a ? Math.max(...activeSpans(now, a).map(([, y]) => y)) : midnight;
+  return Math.min(end, resetsAt);
+}
+
+// "Can I work until the end of the day?": today's own pace, in % of the week per active hour, from when today's use
+// began (start) to now, carried on to the end of the day (end). Before TODAY_PACE_AFTER active hours of use it says
+// too little, like a young session. spent: today's use so far; left: what today's limit still holds.
+// Returns { rate, at, short, spare }: at is when the pace reaches today's limit (null when it lasts the day), short the
+// active hours from then to the end of the day, spare what is left at the end of the day. null when there is nothing to say.
+const TODAY_PACE_AFTER = 1;
+function todayPace(spent, left, start, now, end, a = activeHours()) {
+  if (!(spent > 0) || !(left > 0) || !(end > now) || !(Number.isFinite(start) && start < now)) return null;
+  const gone = activeHoursBetween(start, now, a);
+  if (gone < TODAY_PACE_AFTER) return null;
+  const rate = spent / gone;
+  const ahead = activeHoursBetween(now, end, a);
+  if (rate * ahead <= left) return { rate, at: null, short: 0, spare: left - rate * ahead };
+  let need = left / rate; // active hours until the limit
+  for (const p of weightPieces(now, end, [1, 1, 1, 1, 1, 1, 1], a)) {
+    const h = (p.to - p.from) / HOUR;
+    if (h >= need) {
+      const at = p.from + need * HOUR;
+      return { rate, at, short: activeHoursBetween(at, end, a), spare: 0 };
+    }
+    need -= h;
+  }
+  return { rate, at: end, short: 0, spare: 0 };
+}
 // How much the pace of the days left has to drop for the projection to end at LOCK_AT at the reset, as a
 // whole percent rounded up: 1 - (LOCK_AT - used) / (projected - used). null when the pace adds nothing.
 function slowDownPct(used, projected, target = LOCK_AT) {

@@ -203,7 +203,7 @@ test("0% and 100% used give plain numbers everywhere, at any point of the week",
       for (const settings of [{}, { reserve: 10, reserveRelease: 48 }, { activeHours: { start: 9, end: 18 } }, { weights: [0, 0, 0, 0, 0, 0, 0] }]) {
         const sb = load(now, { ...settings, manual: data });
         sb.__src = { kind: "manual", data };
-        const m = ev(sb, "(() => { const m = compute(__src); const s = paceSeries(m); return { nums: [m.budget, m.spent, m.todayRatio, m.perDay, m.lv.expected, m.ceiling, m.planToday, ...m.week.map((d) => d.budget ?? 0), ...s.expected.map((p) => p.y), ...s.used.map((p) => p.y)].map((x) => Number.isFinite(x)), kind: m.forecast.kind, level: m.head.level, budget: m.budget }; })()");
+        const m = ev(sb, "(() => { const m = compute(__src); const s = paceSeries(m); return { nums: [m.budget, m.spent, m.todayRatio, m.perDay, m.lv.expected, m.ceiling, m.planToday, ...m.week.map((d) => d.budget ?? 0), ...s.limits.map((d) => d.y), ...(s.today ? s.today.pts.map((p) => p.y) : []), ...s.used.map((p) => p.y)].map((x) => Number.isFinite(x)), kind: m.forecast.kind, level: m.head.level, budget: m.budget }; })()");
         const where = `${used}% used, hour ${hours}, ${J(settings)}`;
         assert.ok(m.nums.every(Boolean), `a number that is not a number: ${where}`);
         assert.ok(m.budget >= 0, where);

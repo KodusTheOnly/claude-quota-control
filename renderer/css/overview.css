@@ -287,6 +287,8 @@ html[data-screens="paper"]:not([data-theme="dark"]) .band .fc { text-shadow: non
 .tday #tText { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tday b { font-weight: 600; color: var(--st); }
 .tday.over b { color: var(--pause); }
+/* Today's pace: whether it lasts the day; red when it reaches today's limit first */
+.tday .tpace.hit { color: var(--pause); }
 .tday .lv { flex: none; }
 .tday .lv .lvn { display: none; }
 /* The pace LEDs: three per zone (slow, on pace, fast). The zone the pace is in lights up, the white LED is where in it.

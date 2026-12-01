@@ -1,4 +1,5 @@
-// The week's pace chart, drawn as SVG on a CRT: the plan's pace (white), what was used (each day in its level's color),
+// The week's pace chart, drawn as SVG on a CRT: each day's limit (white steps), today's pace up to where the day ends
+// (white dashes, red along the limit when it gets there first), what was used (each day in its level's color),
 // the parts that went over a day's budget (red), where the pace so far leads (dashed), the goal line the level
 // counts to (dotted, at 100%), the reserve, the time it would leave without Claude before the reset (red dots on that line),
 // and what there is still to spend at the reset (an accent bracket at the reset, from where the projection ends to the
@@ -56,7 +57,7 @@ function drawPaceChart() {
 
   svg.textContent = "";
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-  svg.setAttribute("aria-label", t("chart.aria", { used: r0(s.usedNow), expected: r0(m.lv.expected) }));
+  svg.setAttribute("aria-label", m.limit === null ? t("chart.ariaPlain", { used: r0(s.usedNow) }) : t("chart.aria", { used: r0(s.usedNow), limit: r0(m.limit) }));
   const add = (tag, attrs) => el(tag, attrs, svg);
   const text = (x, y, str, attrs = {}) => {
     const n = add("text", { x, y, fill: PAL.muted, ...attrs });
@@ -153,13 +154,6 @@ function drawPaceChart() {
     setTip(hit, "plain", t("chart.gapTip", { dur: fmtDur(g.to - g.from), from: gapWhen(g.from, m.now), to: gapWhen(g.to, m.now), pct: fmtNum(g.y1 - g.y0, 0, 1) }));
   }
 
-  // Where the week can go today (today.js): a dashed line across today's column, the white mark of the week bar
-  const limit = todayLimit(m);
-  const tx0 = X(Math.max(s.todayIdx, s.s0));
-  const tx1 = X(Math.min(s.todayIdx + 1, s.span));
-  const limitLine = limit !== null && tx1 - tx0 > 2 ? [{ x: tx0, y: Y(limit) }, { x: tx1, y: Y(limit) }] : null;
-  if (limitLine) add("line", { x1: tx0, x2: tx1, y1: Y(limit), y2: Y(limit), stroke: PAL.white, opacity: ".7", "stroke-width": 1.25, "stroke-dasharray": "4 3", class: "tdlim" });
-
   // The past weeks (the "4 wk" key, past-weeks.js), faint and dashed under every line of this week
   const past = pastOn() ? pastData : [];
   for (const w of past) add("polyline", { points: fmt(w.pts), fill: "none", stroke: w.fullDay ? PAL.red : PAL.muted, opacity: w.fullDay ? ".8" : ".75", "stroke-width": 1.5, "stroke-dasharray": "5 3" });
@@ -167,19 +161,25 @@ function drawPaceChart() {
   // The likely range at the reset: a faint fan from now, under every line of this week
   if (s.band) add("polygon", { points: fmt([{ x: s.band.x0, y: s.band.y0 }, { x: s.band.x1, y: s.band.high }, { x: s.band.x1, y: s.band.low }]), fill: color, opacity: ".16" });
 
-  // The plan's pace, then what was used (with a faint area under it)
+  // Each day's limit, then what was used (with a faint area under it)
   const px = (pts) => pts.map((p) => ({ x: X(p.x), y: Y(p.y) }));
   const projPx = s.proj && s.proj.length > 1 ? px(s.proj) : null;
   // A projection only a few pixels long is just a stub next to the marker: it adds nothing, so it is not drawn
   const showProj = projPx !== null && pathLength(projPx) > 1.5 * rem;
-  // When the projection stays within 2 points of the plan up to the reset, the two lines would run on top of each other:
-  // the plan stops at now and the projection alone carries on, named "projection ≈ expected"
-  const onPlan = showProj && s.proj.every((p) => {
-    const y = yAt(s.expected, p.x);
-    return y === null || Math.abs(y - p.y) < 2;
+  // The limits: a flat step across each day's column at where the week can go by its end, the same number as the day
+  // cards. Days gone are faint and today is the strongest (the white mark of the week bar); a faint dotted riser joins
+  // each day to the next. limPts is the same steps as one line, for the label and the obstacles.
+  const limPts = [];
+  s.limits.forEach((d, k) => {
+    const prev = s.limits[k - 1];
+    const joined = prev && Math.abs(prev.x1 - d.x0) < 1e-9;
+    if (joined && Math.abs(prev.y - d.y) > 0.05) add("line", { x1: X(d.x0), x2: X(d.x0), y1: Y(prev.y), y2: Y(d.y), stroke: PAL.white, opacity: ".3", "stroke-width": 1, "stroke-dasharray": "1 3" });
+    const today = d.when === "today";
+    add("line", { x1: X(d.x0), x2: X(d.x1), y1: Y(d.y), y2: Y(d.y), stroke: PAL.white, opacity: d.when === "past" ? ".35" : today ? "1" : ".75", "stroke-width": today ? 2.5 : 2, ...(today ? { class: "tdlim" } : {}) });
+    if (!joined && limPts.length) limPts.push({ x: d.x0, y: null });
+    limPts.push({ x: d.x0, y: d.y }, { x: d.x1, y: d.y });
   });
-  const expShown = onPlan ? clipAt(s.expected, s.nowX) : s.expected;
-  add("polyline", { points: fmt(expShown), fill: "none", stroke: PAL.white, "stroke-width": 2 });
+  const limLine = limPts.filter((p) => p.y !== null);
   // Each day's piece of the used line, and the area under it, takes the color of that day's level, as its card and its
   // hours (Free when the day is not rated)
   const dayColor = (k) => cssVar(`--${["free", "moderate", "tight", "pause"][(m.week[k] && m.week[k].level) ?? 0]}`);
@@ -253,6 +253,19 @@ function drawPaceChart() {
     const walk = s.wait ? s.proj.filter((p) => p.x >= s.wait.x1 - 1e-9) : s.proj;
     if (s.wait) add("line", { x1: X(s.wait.x0), x2: X(s.wait.x1), y1: Y(s.usedNow), y2: Y(s.usedNow), stroke: PAL.red, opacity: ".85", "stroke-width": 2, "stroke-dasharray": "2 5", "stroke-linecap": "round" });
     if (walk.length > 1) add("polyline", { points: fmt(walk), fill: "none", stroke: color, "stroke-width": 2, "stroke-dasharray": "6 5" });
+  }
+  // Today's pace from now: thin white dashes to where it reaches today's limit (a red dot there, then red along the
+  // limit for the rest of the day) or to the end of the day. Its words are in the Today line, and on hover here.
+  const tdPx = s.today && s.today.pts.length > 1 ? px(s.today.pts) : null;
+  if (tdPx) {
+    const tip = todayPaceTip(m);
+    const pace = add("polyline", { points: fmt(s.today.pts), fill: "none", stroke: PAL.white, opacity: ".9", "stroke-width": 1.75, "stroke-dasharray": "3 3" });
+    if (s.today.short) {
+      const sh = add("line", { x1: X(s.today.short[0].x), x2: X(s.today.short[1].x), y1: Y(s.today.short[0].y), y2: Y(s.today.short[1].y), stroke: PAL.red, "stroke-width": 3.5 });
+      if (tip) setTip(sh, "plain", tip);
+    }
+    if (s.today.at !== null) add("circle", { cx: tdPx[tdPx.length - 1].x, cy: tdPx[tdPx.length - 1].y, r: 3, fill: PAL.red });
+    if (tip) setTip(pace, "plain", tip);
   }
   // Where the projection ends at the reset: a dot (the number is up in the band, "at reset"), kept whole at the right edge
   if (showProj && s.end && s.end.kind === "reset") {
@@ -341,7 +354,7 @@ function drawPaceChart() {
     items.push({ node: outText, cands: [{ x: W - R - 6, y: Y(100) + 1.25 * rem, anchor: "end", pen: 0 }] });
   }
 
-  // The lines say their own names (no legend needed for them): "used" a little before now, "expected" and "projection"
+  // The lines say their own names (no legend needed for them): "used" a little before now, "daily limit" and "projection"
   // ahead of it. Each name tries a few spots along its line, just above it on the left or just under it on the right.
   const lineCands = (pts, xs, pen0) => {
     const cands = [];
@@ -358,10 +371,11 @@ function drawPaceChart() {
     if (cands.length) items.push({ node: text(0, 0, t(key), { fill, class: "lbl" }), optional: true, cands });
   };
   lineLabel("chart.legUsed", dayColor(s.todayIdx), s.used, [s.nowX - 0.4, s.nowX - 1.2, s.nowX - 2.2], 1);
-  lineLabel("chart.legExpected", PAL.white, expShown, onPlan ? [s.nowX - 1.6, s.nowX - 0.8, s.nowX - 2.4] : [s.nowX + 1.2, s.nowX + 2.4, s.nowX - 1.6], 1);
+  const dayMid = Math.floor(s.nowX) + 0.5;
+  lineLabel("chart.legDayLimit", PAL.white, limLine, [dayMid, dayMid + 1, dayMid + 2, dayMid - 1], 1);
   if (showProj) {
     const end = s.proj[s.proj.length - 1].x;
-    lineLabel(onPlan ? "chart.legProjPlan" : "chart.legProj", color, s.proj, [s.nowX + (end - s.nowX) * 0.55, s.nowX + (end - s.nowX) * 0.8, s.nowX + (end - s.nowX) * 0.3], 2);
+    lineLabel("chart.legProj", color, s.proj, [s.nowX + (end - s.nowX) * 0.55, s.nowX + (end - s.nowX) * 0.8, s.nowX + (end - s.nowX) * 0.3], 2);
   }
 
   // While locked: when Claude is back, at the top of the band, right after it
@@ -375,7 +389,9 @@ function drawPaceChart() {
 
   const obstacles = [
     ...lockSpots.map((p) => ({ pts: [{ x: p.x - p.r, y: p.y }, { x: p.x + p.r, y: p.y }], w: 14 })),
-    { pts: px(expShown), w: 14 },
+    ...s.limits.map((d) => ({ pts: [{ x: X(d.x0), y: Y(d.y) }, { x: X(d.x1), y: Y(d.y) }], w: 14 })),
+    ...(tdPx ? [{ pts: tdPx, w: 10 }] : []),
+    ...(s.today && s.today.short ? [{ pts: px(s.today.short), w: 10 }] : []),
     { pts: px(s.used), w: 14 },
     ...s.over.map((seg) => ({ pts: px(seg), w: 14 })),
     ...(showProj ? [{ pts: projPx, w: 14 }] : []),
@@ -383,7 +399,6 @@ function drawPaceChart() {
     ...(spend ? [{ pts: [{ x: spend.x, y: spend.y0 }, { x: spend.x, y: spend.y1 }], w: 14 }] : []),
     ...past.map((w) => ({ pts: px(w.pts), w: 6 })),
     { pts: [{ x: L, y: lockY }, { x: W - R, y: lockY }], w: 4 },
-    ...(limitLine ? [{ pts: limitLine, w: 4 }] : []),
     { pts: [{ x: nx, y: T }, { x: nx, y: H - B }], w: 4 },
     ...s.starts.map((st) => ({ pts: [{ x: X(st.x), y: H - B - TICK }, { x: X(st.x), y: H - B }], w: 4 })),
     ...(startX !== null ? [{ pts: [{ x: startX, y: T }, { x: startX, y: H - B }], w: 4 }] : []),
@@ -442,14 +457,6 @@ function yAt(pts, x) {
     if (x >= a.x && x <= b.x) return b.x === a.x ? b.y : a.y + ((x - a.x) / (b.x - a.x)) * (b.y - a.y);
   }
   return null;
-}
-
-// The part of a line (points sorted by x) up to x, ending exactly at x
-function clipAt(pts, x) {
-  const out = pts.filter((p) => p.x < x);
-  const y = yAt(pts, x);
-  if (y !== null) out.push({ x, y });
-  return out.length ? out : pts;
 }
 
 function pathLength(pts) {

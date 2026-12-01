@@ -141,8 +141,9 @@ test("the week level follows the hours locked out, not used / expected", () => {
   assert.equal(run(reading({ used: 40 })).lv.week, 2);
 });
 
-test("before there is a projection, the week uses used / expected", () => {
-  const m = run(reading({ used: 12, now: at(2026, 10, 29, 8) })); // a day in: expected 14.3%, ratio 0.84
+test("before there is a projection, the week uses used / the plan by the end of today", () => {
+  // A day in (Thursday 08:00): the plan by the end of Thursday is 23.8%, so 20% is a ratio of 0.84
+  const m = run(reading({ used: 20, now: at(2026, 10, 29, 8) }));
   assert.equal(m.lv.projection, null);
   assert.equal(m.lv.week, 1);
   const row = m.math.week.find(([k]) => k === "math.weekScale");
@@ -203,9 +204,10 @@ test("a week at 95% or more is always Pause", () => {
 test("the module levels and the math rows come out of the same numbers", () => {
   const m = run(reading({ used: 40, session: 42 }));
   assert.equal(m.lv.session, 0);
-  // The plan ends at 100%
-  assert.ok(Math.abs(m.lv.expected - (2.5 / 7) * 100) < 0.01);
-  assert.ok(Math.abs(m.lv.weekRatio - 40 / ((2.5 / 7) * 100)) < 1e-9);
+  // The plan by the end of Friday: 16 hours of Wednesday, Thursday and Friday, of an even week ending at 100%
+  const plan = (8 / 3 / 7) * 100;
+  assert.ok(Math.abs(m.lv.expected - plan) < 0.01);
+  assert.ok(Math.abs(m.lv.weekRatio - 40 / plan) < 1e-6);
   assert.ok(Math.abs(m.lv.projRatio - 1.12) < 0.001);
   for (const k of ["session", "week", "today", "projection"]) assert.ok(m.math[k].length > 0, k);
 });

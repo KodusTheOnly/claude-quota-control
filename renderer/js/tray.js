@@ -113,7 +113,7 @@ function publishSummary(m, src) {
     const left = pct(Math.max(1 - ratio, 0) * 100);
     const usedToday = pct(m.spent);
     const todayLevel = off ? null : m.lv.today;
-    s.rows.push({ kind: "today", label: t("pop.today"), text: reserve ? t("pop.reserveUsed", { pct: usedToday }) : off ? t("pop.offUsed", { pct: usedToday }) : t("pop.left", { pct: left }), short: off ? usedToday : left, isOver: !off && isOverBudget(ratio), off, reserve, level: todayLevel, ...budgetBarValues(ratio) });
+    s.rows.push({ kind: "today", label: t("pop.today"), text: reserve ? t("pop.reserveUsed", { pct: usedToday }) : off ? t("pop.offUsed", { pct: usedToday }) : t("pop.left", { pct: left }), short: off ? usedToday : left, caption: off ? "" : todayPaceShort(m), isOver: !off && isOverBudget(ratio), off, reserve, level: todayLevel, ...budgetBarValues(ratio) });
 
     if (m.five) {
       const f = m.five;
@@ -133,11 +133,11 @@ function publishSummary(m, src) {
       kind: "week",
       label: t("pop.week"),
       text: t("today.used", { pct: r0(m.w.used) }),
-      caption: t("pop.expected", { pct: pct(m.lv.expected) }),
+      caption: m.limit === null ? "" : t("pop.limit", { pct: pct(m.limit) }),
       level: m.lv.week,
       fill: clamp100(m.w.used),
       over: 0,
-      tick: clamp100(m.lv.expected),
+      tick: m.limit === null ? null : clamp100(m.limit),
     });
     for (const row of s.rows) {
       row.key = lvKey(row.level);

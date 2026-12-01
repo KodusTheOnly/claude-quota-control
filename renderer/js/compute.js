@@ -70,6 +70,12 @@ function compute(src) {
   m.endRoom = Boolean(m.head.room) && w.resetsAt - now <= DAY;
   // Today's own share of the plan; the rest of today's budget was carried over from earlier days
   m.planToday = planDayShare(now, w.resetsAt, weights(), g);
+  // Where the week can go today, and whether today's pace lasts until the end of the day
+  m.limit = todayLimit(m);
+  m.dayEnd = todayEnd(now, w.resetsAt);
+  m.todayPace = m.limit === null || rolled
+    ? null
+    : todayPace(spent, m.limit - w.used, todayUseStart((state.settings && state.settings.readings) || [], usedStart, now), now, m.dayEnd);
   m.math = mathRows(m);
   m.week = weekPlan(m);
   return m;
@@ -88,6 +94,39 @@ function weekDrops(readings, weekStart, now) {
     last = r;
   }
   return out;
+}
+
+// Where the week can go today, in % of the week (where it stood when the day began plus today's budget), or null on a
+// day that is not rated (a day off, no active hours left, the plan spent and the reserve in use)
+function todayLimit(m) {
+  if (m.dayOff || m.reserveMode) return null;
+  return Math.min(m.usedStart + m.budget, m.g.goal);
+}
+
+// When today's use began, for today's pace: the last reading still at the day's start before the first one that went
+// up today (the use came after it), never before midnight. The pace only counts active hours, so a start before the
+// window makes no difference. null when no reading shows today's use yet.
+function todayUseStart(readings, usedStart, now) {
+  const midnight = startOfDay(now);
+  let prev = null;
+  const list = (readings || []).filter((r) => r && Number.isFinite(r.at) && Number.isFinite(r.w) && r.at <= now);
+  for (const r of list.sort((a, b) => a.at - b.at)) {
+    if (r.at >= midnight && r.w > usedStart + 0.05) return Math.max(prev ?? r.at, midnight);
+    prev = r.at;
+  }
+  return null;
+}
+
+// Where the week can stand at the end of each day of weekPlan (m.week), for the days ahead (null for the others):
+// today ending on its limit (or where the week already is, when that is more), then each day ahead spending its own
+// budget. The day cards and the chart's steps both show it.
+function dayEnds(m) {
+  let to = Math.max(m.w.used, m.usedStart + (m.budget || 0));
+  return m.week.map((d) => {
+    if (d.when !== "future") return null;
+    if (d.budget > 0) to = Math.min(to + d.budget, 100);
+    return to;
+  });
 }
 
 function forecastWeek(w, now, p) {
@@ -112,18 +151,17 @@ function warnAt() {
 // Hours from now to the week's reset
 const hoursToReset = (m) => (m.w.resetsAt - m.now) / HOUR;
 
-// The plan's expected line, ms -> % of the week. After a give-back it starts again from where the week fell to and
-// walks to the goal at the reset with the plan's own shape, so "expected" keeps meaning "on plan from here".
-// Without a give-back it is expectedUsed (core.js).
+// The plan by the end of the day, ms -> % of the week. A day is a limit, not an hourly pace: every day expects its
+// whole share from its start, so the value at any moment is where the plan stands at the end of that day (the reset,
+// on the last one), and a little use early in the day is never "ahead of the plan". After a give-back it starts again
+// from where the week fell to and walks to the goal at the reset with the plan's own shape, so it keeps meaning "on
+// plan from here". The budget does not use this line.
 function expectedLine(m, w = weights()) {
-  // The first day of the week (from the reset to the next midnight) expects its whole share from the start: the line
-  // starts at the day's limit, so a little use right after the reset is never "ahead of the plan". From the next
-  // midnight on it is the plan's line, which meets that value there. The budget does not use this line.
-  const start = m.w.resetsAt - WEEK;
-  const s = new Date(start);
-  const firstEnd = Math.min(new Date(s.getFullYear(), s.getMonth(), s.getDate() + 1).getTime(), m.w.resetsAt);
-  const firstDay = expectedUsed(m.w.resetsAt, firstEnd, w, m.g);
-  let f = (ms) => (ms < firstEnd ? firstDay : expectedUsed(m.w.resetsAt, ms, w, m.g));
+  const dayEnd = (ms) => {
+    const d = new Date(ms);
+    return Math.min(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime(), m.w.resetsAt);
+  };
+  let f = (ms) => expectedUsed(m.w.resetsAt, dayEnd(ms), w, m.g);
   for (const d of [...(m.drops || [])].sort((x, y) => x.at - y.at)) {
     const prev = f;
     const e0 = prev(d.at);
@@ -269,7 +307,9 @@ function mathRows(m) {
         ["math.slowNeeded", L.slow === null ? "–" : `~${L.slow}%`],
       ]
     : [];
-  const elapsed = weightedDays(m.w.resetsAt - WEEK, m.now);
+  // The plan days up to the end of today (the plan counts a day whole from its start: expectedLine)
+  const nd = new Date(m.now);
+  const elapsed = weightedDays(m.w.resetsAt - WEEK, Math.min(new Date(nd.getFullYear(), nd.getMonth(), nd.getDate() + 1).getTime(), m.w.resetsAt));
   const total = weightedDays(m.w.resetsAt - WEEK, m.w.resetsAt);
   rows.week = [
     ["math.used", pct(m.w.used)],
@@ -437,7 +477,11 @@ function limitsFirst(m) {
 // first day, so the seven day columns are [0,1], [1,2] ... [6,7]. The week itself runs from s0 (the time of
 // the reset, as a fraction of that first day) to span (the next reset, a week later). The chart's axis starts at a0
 // (chartAxisStart: the reset, or earlier when it is late in the day). y is % of the weekly limit.
-//   expected  the plan's pace: how much should be used at every midnight, ending at 100% at the reset
+//   limits    each day's limit, a flat step across its column: [{ x0, x1, y, when }] (when: past, today or future). A past
+//             day's is where it began plus its recorded budget; today's is todayLimit; the days ahead follow dayEnds,
+//             as the day cards do (what today leaves over or takes moves them)
+//   today     today's pace from now: { pts, short, at, end } (short: the rest of the day along the limit once the pace
+//             reaches it), null while there is none (todayPace)
 //   used      what was used: the end of each past day (recorded), then now. With the hours' cells (hourly.js) each day is a
 //             set of steps instead of a straight piece; a point with est: true ends a piece placed by estimated cells
 //   starts    when 5-hour sessions started so far this week: [{ ms, x }]
@@ -469,20 +513,11 @@ function paceSeries(m, cells = null, starts = [], locks = [], gaps = []) {
   const span = toX(m.w.resetsAt);
   const nowX = Math.min(toX(m.now), span);
 
-  // A point wherever the slope changes: every midnight and, with active hours, every edge of the window.
-  // A give-back drops the line straight down where it happened (expectedLine).
-  const expAt = expectedLine(m, w);
-  const expected = [{ x: s0, y: expAt(weekStart) }];
+  // Wherever the plan's slope changes: every midnight and, with active hours, every edge of the window (the reserve's
+  // release follows them)
   const bends = new Set();
   for (const p of weightPieces(weekStart, m.w.resetsAt, w)) bends.add(p.from).add(p.to);
   for (let k = 1; k <= 8; k++) bends.add(midnight(k));
-  for (const ms of [...bends].sort((a, b) => a - b)) {
-    if (ms > weekStart && ms < m.w.resetsAt) expected.push({ x: toX(ms), y: expAt(ms) });
-  }
-  for (const d of m.drops || []) {
-    if (d.at <= weekStart || d.at >= m.w.resetsAt) continue;
-    expected.push({ x: toX(d.at), y: expAt(d.at - 1) }, { x: toX(d.at), y: expAt(d.at) });
-  }
   // The hours outside the active window (none without one), inside the week: [{ x0, x1 }]
   const rest = [];
   const a = activeHours();
@@ -498,11 +533,6 @@ function paceSeries(m, cells = null, starts = [], locks = [], gaps = []) {
   // The released reserve bends the line in its last hours: a point where the release starts
   const rw = reserveWindow(m.w.resetsAt, m.g, w);
   const relStart = rw ? rw.from : null;
-  if (relStart !== null && relStart > weekStart) {
-    expected.push({ x: toX(relStart), y: expAt(relStart) });
-  }
-  expected.sort((a, b) => a.x - b.x); // stable: the two points of a drop keep their order
-  expected.push({ x: span, y: m.g.goal });
   // The reserve, between the plan's ceiling and the goal: its lower edge rises while it is released, following the
   // plan (a point wherever the slope changes)
   const relBends = relStart === null ? [] : [...bends].filter((ms) => ms > relStart && ms < m.w.resetsAt).sort((x, y) => x - y);
@@ -559,10 +589,14 @@ function paceSeries(m, cells = null, starts = [], locks = [], gaps = []) {
     return { pts, pre };
   };
   let end = 0;
+  // Each day's limit: a flat step across its column (see limits below). A past day's is where it began plus the budget
+  // it had, as recorded.
+  const limits = [];
   for (let i = 0; i < Math.min(todayIdx, 7); i++) {
     const rec = m.days[dayKey(midnight(i))];
     const x0 = Math.max(i, s0);
     const y0 = end;
+    if (rec && rec.budget > 0) limits.push({ x0, x1: i + 1, y: Math.min(y0 + rec.budget, 100), when: "past" });
     const ds = rec && typeof rec.endUsed === "number" ? dropsIn(Math.max(midnight(i), weekStart), midnight(i + 1)) : [];
     if (ds.length) {
       end = Math.max(rec.endUsed, 0);
@@ -598,6 +632,35 @@ function paceSeries(m, cells = null, starts = [], locks = [], gaps = []) {
     }
     // An Off day has no budget, so nothing it uses is "over" it
     if (!m.dayOff && !m.reserveMode) addOver(Math.max(todayIdx, s0), nowX, y0, m.spent, m.budget, dropped ? dropped.pre : steps);
+  }
+
+  // Today's limit and the days ahead, the same numbers as the day cards (dayEnds). The week's last hours after the
+  // seventh day (the reset day's morning) can take the rest, up to the goal.
+  if (m.limit !== null && todayIdx >= 0 && todayIdx < 7) limits.push({ x0: Math.max(todayIdx, s0), x1: Math.min(todayIdx + 1, span), y: m.limit, when: "today" });
+  const ends = dayEnds(m);
+  for (let i = Math.max(todayIdx + 1, 0); i < 7; i++) {
+    if (ends[i] !== null && i < span) limits.push({ x0: Math.max(i, s0), x1: Math.min(i + 1, span), y: ends[i], when: "future" });
+  }
+  if (span > 7 + 1e-6 && todayIdx < 7) limits.push({ x0: Math.max(7, s0), x1: span, y: m.g.goal, when: "future" });
+  else if (span > 7 + 1e-6 && todayIdx >= 7 && m.limit !== null) limits.push({ x0: Math.max(7, s0), x1: span, y: m.limit, when: "today" });
+
+  // Today's pace (m.todayPace) from now: up to today's limit when it gets there (short is the rest of the day, along the
+  // limit), or to the end of the day. Outside the active hours it stays flat.
+  let today = null;
+  const tp = m.todayPace;
+  if (tp && nowX < span) {
+    const stop = tp.at ?? m.dayEnd;
+    const pts = [{ x: nowX, y: m.w.used }];
+    let y = m.w.used;
+    for (const p of weightPieces(m.now, stop, [1, 1, 1, 1, 1, 1, 1])) {
+      if (toX(p.from) > pts[pts.length - 1].x + 1e-9) pts.push({ x: toX(p.from), y });
+      y += (tp.rate * (p.to - p.from)) / HOUR;
+      pts.push({ x: toX(p.to), y });
+    }
+    if (tp.at !== null) pts[pts.length - 1].y = m.limit;
+    else if (toX(stop) > pts[pts.length - 1].x + 1e-9) pts.push({ x: toX(stop), y });
+    const short = tp.at !== null && m.dayEnd > tp.at ? [{ x: toX(tp.at), y: m.limit }, { x: toX(m.dayEnd), y: m.limit }] : null;
+    today = { pts, short, at: tp.at, end: m.dayEnd };
   }
 
   // Where the pace so far leads: walk forward piece by piece (weightPieces), since the slope changes at every
@@ -686,7 +749,7 @@ function paceSeries(m, cells = null, starts = [], locks = [], gaps = []) {
   const gapsOut = gaps
     .filter((g) => g.to > weekStart && g.from < m.now)
     .map((g) => ({ ...g, x0: toX(Math.max(g.from, weekStart)), x1: Math.min(toX(Math.min(g.to, m.now)), nowX), y0: g.w0, y1: g.w1 }));
-  return { a0: toX(chartAxisStart(weekStart)), s0, span, nowX, todayIdx, rest, expected, used, over, proj, lock, band, reserve, room, goal: m.g.goal, end: endLabel, usedNow: m.w.used, starts: startsOut, sessionLocks: sessionLocksOut, wait, gaps: gapsOut };
+  return { a0: toX(chartAxisStart(weekStart)), s0, span, nowX, todayIdx, rest, limits, today, used, over, proj, lock, band, reserve, room, goal: m.g.goal, end: endLabel, usedNow: m.w.used, starts: startsOut, sessionLocks: sessionLocksOut, wait, gaps: gapsOut };
 }
 
 // Saving a reading (typed in or read from Claude)

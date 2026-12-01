@@ -157,5 +157,5 @@ test("the chart's reserve band runs from 100 - reserve and rises to 100 while it
   assert.equal(s.reserve[0].y, 90);
   assert.equal(s.reserve[1].y, 90);
   assert.equal(s.reserve[s.reserve.length - 1].y, 100);
-  assert.equal(s.expected[s.expected.length - 1].y, 100);
+  assert.equal(s.limits[s.limits.length - 1].y, 100);
 });

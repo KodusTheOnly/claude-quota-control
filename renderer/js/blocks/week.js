@@ -138,7 +138,7 @@ function renderWeek(m, fresh = false) {
   paintStep(wBar, shownStep(m).week, fresh);
   wBar.setAttribute("aria-label", m.reserveMode
     ? t("week.barAriaReserve", { used: r0(m.w.used), left: r0(reserveLeft(m.w.used, m.g)) })
-    : t("week.barAria", { used: r0(m.w.used), expected: r0(m.lv.expected) }));
+    : m.limit === null ? t("week.barAriaPlain", { used: r0(m.w.used) }) : t("week.barAria", { used: r0(m.w.used), limit: r0(m.limit) }));
   paintWeekEnd(wBar, m);
   renderPaceGauge(m);
 
@@ -150,7 +150,7 @@ function renderWeek(m, fresh = false) {
   gridBox.style.setProperty("--ax", Math.max(s.span - s.a0, 1).toFixed(3));
   gridBox.style.setProperty("--dw", (Math.min(s.span, 7) - s.a0).toFixed(3));
   $("days").style.gridTemplateColumns = `minmax(0, ${(1 - s.a0).toFixed(3)}fr) repeat(6, minmax(0, 1fr))`;
-  // The legend only explains what the chart shows this week and does not name on its own: the used, expected and
+  // The legend only explains what the chart shows this week and does not name on its own: the used, daily limit and
   // projection lines carry their names, and the goal is the top of the scale (100%)
   const weekColor = m.endRoom ? cssVar("--crt-accent") : cssVar(`--${["free", "moderate", "tight", "pause"][m.lv.week ?? 0]}`);
   const legMuted = cssVar("--sm") || CHART_MUTED;
@@ -193,9 +193,8 @@ function renderWeek(m, fresh = false) {
   $("daysEndText").textContent = `${shortWeekday(new Date(m.w.resetsAt))} ${fmtTime(m.w.resetsAt)}`;
   $("wResets").textContent = t("chart.resets", { when: `${shortWeekday(new Date(m.w.resetsAt))} ${fmtTime(m.w.resetsAt)}` });
 
-  // Where the week should stand at the end of each day ahead: today ending on its budget (or where it already is, when
-  // that is more), then each day ahead spending its own budget
-  let weekTo = Math.max(m.w.used, m.usedStart + (m.budget || 0));
+  // Where the week should stand at the end of each day ahead (dayEnds): the chart draws the same steps
+  const ends = dayEnds(m);
   m.week.forEach((d, i) => {
     const r = DAYS[i];
     const { nm, date, dayNum } = dayLabel(d.ms);
@@ -244,9 +243,8 @@ function renderWeek(m, fresh = false) {
     const lostPhrase = lost >= 1 ? `, ${t("day.lostAria", { pct: lost })}` : "";
     let weekPhrase = "";
     if (ahead && d.budget > 0) {
-      weekTo = Math.min(weekTo + d.budget, 100);
-      r.wt.replaceChildren(node("i", "wtw", `${t("day.weekWord")} `), `→ ${r0(weekTo)}%`);
-      weekPhrase = `, ${t("day.weekToAria", { pct: r0(weekTo) })}`;
+      r.wt.replaceChildren(node("i", "wtw", `${t("day.weekWord")} `), `→ ${r0(ends[i])}%`);
+      weekPhrase = `, ${t("day.weekToAria", { pct: r0(ends[i]) })}`;
     } else r.wt.replaceChildren();
     r.wt.classList.toggle("hidden", !weekPhrase);
     if (d.when === "past") {
