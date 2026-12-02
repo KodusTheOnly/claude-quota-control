@@ -121,10 +121,13 @@ function verdictMode(m) {
   return m.head.room ? "room" : LEVEL_KEYS[m.head.level];
 }
 // The answer's short why, one line under it. The longer one (verdictReason) is the verdict's tooltip.
+// Early in a week with history the answer follows today's budget (usualPaceOnly): when the usual pace still leads past
+// the limit, the line speaks of today, not of a week that "ends with room to spare".
 function verdictWhy(m) {
   const mode = verdictMode(m);
   const first = limitsFirst(m);
   if (mode !== "locked" && first && first.kind === "session") return t("why.session");
+  if (mode === "free" && usualPaceOnly(m) && m.lv.projection > 0) return t("why.today");
   return t(`why.${mode}`);
 }
 // The answer in one or two words, and the face at rest for the mode (the tray card shows it, still). The face is

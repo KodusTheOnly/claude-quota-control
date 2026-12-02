@@ -5,20 +5,23 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 // core.js, learn.js and compute.js are plain browser scripts that share one scope, so load them in a sandbox.
-function load(nowMs, settings = {}) {
+// withVerdict also loads the verdict block (and the ui helpers it needs), with stubs for the page.
+function load(nowMs, settings = {}, withVerdict = false) {
   const RealDate = Date;
   class FakeDate extends RealDate {
     constructor(...a) { super(...(a.length ? a : [nowMs])); }
     static now() { return nowMs; }
   }
+  const stub = () => ({ parentElement: {}, addEventListener() {}, classList: { remove() {}, add() {}, toggle() {} }, dataset: {}, style: {} });
   const sandbox = {
     Date: FakeDate,
-    document: { getElementById: () => ({}) },
+    document: withVerdict ? { getElementById: stub, addEventListener() {}, hidden: false } : { getElementById: () => ({}) },
     window: { quota: {} },
+    ResizeObserver: class { observe() {} },
     I18N: { t: (k) => k, getLang: () => "en", locale: () => "en-US" },
   };
   vm.createContext(sandbox);
-  for (const f of ["core.js", "learn.js", "compute.js"]) {
+  for (const f of ["core.js", "learn.js", "compute.js", ...(withVerdict ? ["ui.js", "blocks/verdict.js"] : [])]) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "renderer", "js", f), "utf8"), sandbox);
   }
   vm.runInContext(`state.settings = ${JSON.stringify(settings)};`, sandbox);
@@ -243,15 +246,32 @@ test("compute: on the first day a week with no history is still too early to tel
 function heavyStart(used) {
   const now = at(2026, 11, 10, 20);
   const src = { kind: "manual", data: { updatedAt: now, weekly: { used, resetsAt: RESET }, fiveHour: null, dayStart: { day: "2026-11-10", at: at(2026, 11, 10, 8), used: 0 }, days: { ...history(4, [25, 25, 25, 25, 25, 25, 25]), "2026-11-10": { spent: used, budget: 14, endUsed: used } } } };
-  const sb = load(now, { manual: src.data });
+  const sb = load(now, { manual: src.data }, true);
   sb.__src = src;
-  return plain(vm.runInContext("(() => { const m = compute(__src); return { proj: m.lv.projection, today: m.lv.today, week: m.lv.week, head: m.head.level, reason: m.head.reason }; })()", sb));
+  return plain(vm.runInContext("(() => { const m = compute(__src); return { proj: m.lv.projection, today: m.lv.today, week: m.lv.week, head: m.head.level, reason: m.head.reason, why: verdictWhy(m) }; })()", sb));
 }
 
 test("compute: early in the week, within today's budget, the verdict is calm", () => {
   const out = heavyStart(1);
   assert.equal(out.today, 0);
   assert.equal(out.head, 0);
+});
+
+test("early in the week, calm on today's budget while the usual pace runs out, the short why speaks of today", () => {
+  const out = heavyStart(5);
+  assert.equal(out.head, 0);
+  assert.ok(out.proj > 0, "the usual pace leads past the limit");
+  assert.equal(out.why, "why.today");
+});
+
+test("a calm week whose projection also fits keeps the plain short why", () => {
+  const now = at(2026, 11, 10, 14);
+  const src = { kind: "manual", data: { updatedAt: now, weekly: { used: 3, resetsAt: RESET }, fiveHour: null, dayStart: { day: "2026-11-10", at: at(2026, 11, 10, 8), used: 0 }, days: { ...history(4, [2, 10, 10, 10, 10, 10, 2]), "2026-11-10": { spent: 3, budget: 14, endUsed: 3 } } } };
+  const sb = load(now, { manual: src.data }, true);
+  sb.__src = src;
+  const out = plain(vm.runInContext("(() => { const m = compute(__src); return { proj: m.lv.projection, why: verdictWhy(m) }; })()", sb));
+  assert.equal(out.proj, 0);
+  assert.notEqual(out.why, "why.today");
 });
 
 test("compute: early in the week, over today's budget, the verdict follows today and stops at Tight", () => {
