@@ -153,15 +153,16 @@ test("the hours after a late reset, outside the active hours, are not rated inst
   const sb = load(now, { ...settings, manual: data });
   sb.__src = { kind: "manual", data };
   assert.equal(ev(sb, `dayIdle(${now}, ${reset})`), true);
-  const m = ev(sb, "(() => { const m = compute(__src); const d = m.week.find((x) => x.isToday); return { budget: m.budget, off: m.dayOff, idle: m.idle, ratio: m.todayRatio, lv: m.lv.today, kind: d.kind, level: d.level, dayIdle: d.idle }; })()");
+  const m = ev(sb, "(() => { const m = compute(__src); return { budget: m.budget, off: m.dayOff, idle: m.idle, ratio: m.todayRatio, lv: m.lv.today, limit: m.limit, card: m.week.findIndex((x) => x.isToday) }; })()");
   assert.equal(m.budget, 0);
   assert.equal(m.idle, true);
   assert.equal(m.off, true);
   assert.equal(m.ratio, 0);
   assert.equal(m.lv, null, "no level, where it used to read Pause");
-  assert.equal(m.kind, "off");
-  assert.equal(m.level, null);
-  assert.equal(m.dayIdle, true);
+  assert.equal(m.limit, null);
+  // Tuesday's active hours are all before the next reset, so Tuesday is the last column (weekOrigin): these 30 minutes
+  // after the reset are the stretch with no card
+  assert.equal(m.card, -1);
   // The next morning is a plain day again, and so is the same evening without active hours
   assert.equal(ev(sb, `dayIdle(${at(2026, 6, 10, 10)}, ${reset})`), false);
   assert.equal(ev(load(now, { weights: EVEN }), `dayIdle(${now}, ${reset})`), false);

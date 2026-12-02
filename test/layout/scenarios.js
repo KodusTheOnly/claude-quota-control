@@ -1,5 +1,7 @@
 // Fake usage data for the layout tests. Time is frozen at Wednesday 2026-10-28 18:00 (the tests run in
-// the America/Sao_Paulo time zone) and the weekly limit resets on Monday 2026-11-02 at 15:00.
+// the America/Sao_Paulo time zone) and the weekly limit resets on Monday 2026-11-02 at 15:00. Monday has more of its
+// hours before that reset than after it, so the day columns run Tuesday to Monday and the 9 hours after the reset are
+// the narrow stretch with no card (weekOrigin); morningreset has the other layout.
 // Nothing here is real usage data.
 
 const HOUR = 3600000;
@@ -97,6 +99,16 @@ const SCENARIOS = {
       s.manual.days[key(TODAY - (7 - i) * DAY)] = { spent: end - (all[i - 1] || 0), budget: 14, endUsed: end };
     });
     s.manual.days[key(TODAY)] = { spent: 8, budget: 30, endUsed: 70 };
+    return s;
+  },
+  // A reset early in the day (Tuesday 08:00): the reset's day is the first column and the week's last 8 hours, after
+  // the seventh day, are the stretch with no card
+  morningreset: (s) => {
+    const resetsAt = new Date(2026, 10, 3, 8).getTime();
+    s.manual.anchor = resetsAt;
+    s.manual.weekly = { used: 24, resetsAt };
+    s.manual.dayStart.used = 12;
+    s.manual.days = { [key(TODAY - DAY)]: { spent: 12, budget: 15.8, endUsed: 12 }, [key(TODAY)]: { spent: 12, budget: 15, endUsed: 24 } };
     return s;
   },
   // No session reading: the session cannot be rated

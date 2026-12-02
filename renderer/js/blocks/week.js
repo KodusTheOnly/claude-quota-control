@@ -11,13 +11,14 @@ function dayLabel(ms) {
   return { nm: shortWeekday(date), date: date.toLocaleDateString(locale, { month: "short", day: "numeric" }), dayNum: date.toLocaleDateString(locale, { day: "numeric" }) };
 }
 
-// The footer of the graph: seven columns, one per calendar day (the first one narrower: it starts at the reset), each exactly under its part of the chart.
+// The footer of the graph: seven columns, one per calendar day (the one that holds the reset narrower), each exactly under its part of the chart.
 // A column has three rows: name and date, the day's % with its level shape and its tag, the budget bar.
 // A day with no reading says why (no data, off, a plan other than Normal) between the % and the bar.
 // A day ahead has nothing to measure yet: no %, no bar. It shows its budget and where the week should stand at its end.
 // When today went past its own budget, the days ahead show the smaller budget that leaves them, and how much they lost.
-// The week starts mid-day (at the reset) and ends a little after the seventh day: the chart and the hours run on to the
-// reset, and the days leave that last stretch empty.
+// The week starts and ends mid-day, at the reset, so the reset's weekday is in it twice. The day column goes to its larger
+// part (weekOrigin in core.js); the chart and the hours also run over the smaller one (the last hours before the reset,
+// or the first ones after it), and the days leave that stretch empty.
 function buildDays() {
   const box = $("days");
   if (box.firstChild) return;
@@ -144,12 +145,21 @@ function renderWeek(m, fresh = false) {
 
   renderPaceChart(m);
   const s = chartInput.series;
-  // The axis runs from a0 (the reset, or earlier when it is late in the day) to the next reset, in days. The first day's
-  // column holds only its part on the axis, and the days leave the stretch after the seventh midnight empty, as the chart does.
+  // The axis runs from a0 (the reset, or earlier when it is late in the day) to the next reset, in days. The seven days
+  // cover x 0 to 7 of it, cut to the axis: the first column holds only its part on the axis, and the last one ends at the
+  // reset when the reset's weekday is the seventh column (weekOrigin). The stretch of the axis with no day, before the
+  // first column or after the seventh, stays empty, as in the chart, and says where the reset is.
   const gridBox = $("days").parentElement;
-  gridBox.style.setProperty("--ax", Math.max(s.span - s.a0, 1).toFixed(3));
-  gridBox.style.setProperty("--dw", (Math.min(s.span, 7) - s.a0).toFixed(3));
-  $("days").style.gridTemplateColumns = `minmax(0, ${(1 - s.a0).toFixed(3)}fr) repeat(6, minmax(0, 1fr))`;
+  const c0 = Math.max(s.a0, 0);
+  const c1 = Math.min(s.span, 7);
+  const ax = Math.max(s.span - s.a0, 1);
+  const lead = c0 - s.a0 > 1e-6;
+  gridBox.style.setProperty("--ax", ax.toFixed(3));
+  gridBox.style.setProperty("--dl", (c0 - s.a0).toFixed(3));
+  gridBox.style.setProperty("--dw", (c1 - c0).toFixed(3));
+  gridBox.style.setProperty("--ew", (lead ? c0 - s.a0 : Math.max(ax - (c1 - s.a0), 0)).toFixed(3));
+  $("daysEnd").classList.toggle("atstart", lead);
+  $("days").style.gridTemplateColumns = `minmax(0, ${(1 - c0).toFixed(3)}fr) repeat(5, minmax(0, 1fr)) minmax(0, ${(c1 - 6).toFixed(3)}fr)`;
   // The legend only explains what the chart shows this week and does not name on its own: the used, daily limit and
   // projection lines carry their names, and the goal is the top of the scale (100%)
   const weekColor = m.endRoom ? cssVar("--crt-accent") : cssVar(`--${["free", "moderate", "tight", "pause"][m.lv.week ?? 0]}`);
@@ -195,6 +205,7 @@ function renderWeek(m, fresh = false) {
 
   // Where the week should stand at the end of each day ahead (dayEnds): the chart draws the same steps
   const ends = dayEnds(m);
+  const resetDow = weekdayOf(m.w.resetsAt); // the day column of the reset's weekday says when the reset is
   m.week.forEach((d, i) => {
     const r = DAYS[i];
     const { nm, date, dayNum } = dayLabel(d.ms);
@@ -255,17 +266,19 @@ function renderWeek(m, fresh = false) {
       r.b.setAttribute("aria-haspopup", "dialog");
     }
     const status = known ? `${lvName(d.level)}, ${t(isOverBudget(d.ratio) ? "day.over" : "day.within")}` : d.idle ? t("day.idle") : d.kind === "off" ? t("day.off") : d.kind === "future" ? t(`plan.${d.name}`) : t("day.noData");
-    r.b.setAttribute("aria-label", `${nm} ${date}, ${t(`plan.${d.name}`)}, ${shownNum}, ${status}${i === 0 ? `, ${t("day.reset")} ${fmtTime(m.w.resetsAt)}` : ""}${fig ? `, ${figPhrase}` : d.budget ? `, ${t("day.budgetAria", { pct: r0(d.budget) })}` : ""}${lostPhrase}${weekPhrase}${d.isToday ? `, ${t("day.today")}` : ""}`);
+    r.b.setAttribute("aria-label", `${nm} ${date}, ${t(`plan.${d.name}`)}, ${shownNum}, ${status}${d.dow === resetDow ? `, ${t("day.reset")} ${fmtTime(m.w.resetsAt)}` : ""}${fig ? `, ${figPhrase}` : d.budget ? `, ${t("day.budgetAria", { pct: r0(d.budget) })}` : ""}${lostPhrase}${weekPhrase}${d.isToday ? `, ${t("day.today")}` : ""}`);
     setTip(r.b, "plain", r.b.getAttribute("aria-label")); // the narrow columns hide the date and the level word; hover shows them
   });
 
-  // The frame around today runs from the top of the chart down through the hours and the day column
-  const todayIdx = m.week.findIndex((d) => d.isToday);
-  $("todayBox").classList.toggle("hidden", todayIdx < 0);
-  if (todayIdx >= 0) {
+  // The frame around today runs from the top of the chart down through the hours and the day column. Today can also be
+  // in the stretch with no day column (the hours after the reset, or the week's last hours): the frame marks it there too.
+  const tl = Math.max(s.todayIdx, s.a0);
+  const tr = Math.min(s.todayIdx + 1, s.span);
+  $("todayBox").classList.toggle("hidden", !(tr > tl));
+  if (tr > tl) {
     // Where today's column starts on the axis and how wide it is, in days (the first day starts where the axis does)
-    $("todayBox").style.setProperty("--tl", (Math.max(todayIdx, s.a0) - s.a0).toFixed(3));
-    $("todayBox").style.setProperty("--tw", (Math.min(todayIdx + 1, s.span) - Math.max(todayIdx, s.a0)).toFixed(3));
+    $("todayBox").style.setProperty("--tl", (tl - s.a0).toFixed(3));
+    $("todayBox").style.setProperty("--tw", (tr - tl).toFixed(3));
   }
 }
 

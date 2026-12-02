@@ -40,7 +40,7 @@ function learnWeeks(days, resetsAt) {
   const out = [];
   for (const wk of pastWeeks(days, resetsAt, LEARN_WEEKS)) {
     if (wk.pts.length - 1 < LEARN_MIN_DAYS) continue;
-    const first = startOfDay(wk.start);
+    const first = weekOrigin(wk.start); // the origin of pastWeeks' x
     const byDow = [0, 0, 0, 0, 0, 0, 0];
     let prev = 0;
     for (const p of wk.gpts.slice(1)) {
@@ -68,8 +68,10 @@ function learnProfile(days, resetsAt) {
 // How heavy each day of this week is for the projection: the plan's weights with no past week (returned as they
 // are), otherwise a function (ms -> weight of that calendar day) for weightPieces. The week touches eight calendar
 // days: the reset day's hours after the reset, six whole days, and the hours before the next reset. Each gets a
-// share of a week of 7: what the past weeks used on it (nothing was ever recorded for the eighth, whose weekday is
-// the first day's), with the plan counted as one more week so the first weeks do not swing it. A day the plan
+// share of a week of 7: what the past weeks used on it, with the plan counted as one more week so the first weeks do
+// not swing it. The reset's weekday has a record for only one of its two parts, the one that is a day column
+// (weekOrigin): the first, or the last when the columns start the day after the reset. The other part gets only the
+// plan's share. A day the plan
 // turns Off stays at 0: that is a decision about this week, and the past cannot know it.
 // The function carries its eight weights as .slots (each already divided by the part of the day inside the week).
 function forecastWeights(w, L, resetsAt, a = activeHours()) {
@@ -77,6 +79,8 @@ function forecastWeights(w, L, resetsAt, a = activeHours()) {
   const first = startOfDay(resetsAt - WEEK);
   const dayAt = (i) => dayStartAfter(first, i);
   const sum = w.reduce((s, x) => s + x, 0);
+  // The part of the reset's weekday with no record: the last (7) when its day is the first column, the first (0) otherwise
+  const unrecorded = weekOrigin(resetsAt - WEEK, a) > first ? 0 : 7;
   const slots = [];
   for (let i = 0; i <= 7; i++) {
     const from = Math.max(dayAt(i), resetsAt - WEEK);
@@ -84,7 +88,7 @@ function forecastWeights(w, L, resetsAt, a = activeHours()) {
     const dow = weekdayOf(dayAt(i));
     // The part of this day that is inside the week (of its active hours, when set)
     const part = to > from ? weightedDays(from, to, [1, 1, 1, 1, 1, 1, 1], a) : 0;
-    const learned = i < 7 ? (L.avg[dow] * 7) / L.total : 0;
+    const learned = i !== unrecorded ? (L.avg[dow] * 7) / L.total : 0;
     const share = w[dow] === 0 || !(sum > 0) ? 0 : (L.n * learned + ((w[dow] * 7) / sum) * part) / (L.n + 1);
     slots.push(part > 0 ? share / part : 0);
   }
@@ -152,7 +156,7 @@ function learnedProjection(used, resetsAt, now, planW = weights(), L = null, giv
   const gross = used + Math.max(given || 0, 0);
   const rate = mixedRate(gross, elapsed, usual, priorDays(n));
   const projected = used + rate * left;
-  const first = startOfDay(resetsAt - WEEK);
+  const first = weekOrigin(resetsAt - WEEK); // the x of pastWeeks and paceSeries
   const x = Math.round((startOfDay(now) - first) / DAY) + (now - startOfDay(now)) / DAY;
   const spread = BAND_Z * forecastCalibration(L, x, elapsed, left) * forecastSpread(rate, elapsed, left, n);
   return {

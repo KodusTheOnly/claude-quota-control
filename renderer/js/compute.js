@@ -374,14 +374,16 @@ function mathRows(m) {
   return rows;
 }
 
-// The seven days of the plan, starting on the weekday of the weekly reset.
+// The seven days of the plan, starting on the day weekOrigin picks (the reset's day, or the next one when the reset's
+// weekday has more of its hours at the end of the week). The part of the reset's weekday that is not one of the seven
+// (a few hours at the start or at the end) has no card: its time still counts in every budget.
 // Past days use what was recorded; today uses the live budget; days ahead split what was
 // left at the start of today in proportion to their weights (the same rule as dayBudget).
 // Once today goes past its budget the days ahead pay for it: they split what is really left now among
 // themselves (what tomorrow's budget will be if nothing more is used today). planned keeps the morning's
 // number, so the screen can say how much today took from each day (planned - budget).
 function weekPlan(m, w = weights()) {
-  const first = startOfDay(m.w.resetsAt - WEEK);
+  const first = weekOrigin(m.w.resetsAt - WEEK);
   const todayIdx = Math.round((startOfDay(m.now) - first) / DAY);
   const from = Math.max(startOfDay(m.now), m.w.resetsAt - WEEK);
   const totalW = weightedDays(from, m.w.resetsAt, w);
@@ -476,10 +478,11 @@ function limitsFirst(m) {
   return found[0] || null;
 }
 
-// The lines of the week's pace chart. x is measured in days from the midnight that starts the plan's
-// first day, so the seven day columns are [0,1], [1,2] ... [6,7]. The week itself runs from s0 (the time of
-// the reset, as a fraction of that first day) to span (the next reset, a week later). The chart's axis starts at a0
-// (chartAxisStart: the reset, or earlier when it is late in the day). y is % of the weekly limit.
+// The lines of the week's pace chart. x is measured in days from the start of the plan's first day (weekOrigin), so
+// the seven day columns are [0,1], [1,2] ... [6,7]. The week itself runs from s0 (the time of the reset: a fraction of
+// that first day, or below 0 when the columns start the day after the reset) to span (the next reset, a week later:
+// past 7, or under it when the reset's weekday is the seventh column). The chart's axis starts at a0 (chartAxisStart:
+// the reset, or earlier when it is late in the day and its day is the first column). y is % of the weekly limit.
 //   limits    each day's limit, a flat step across its column: [{ x0, x1, y, when }] (when: past, today or future). A past
 //             day's is where it began plus its recorded budget; today's is todayLimit; the days ahead follow dayEnds,
 //             as the day cards do (what today leaves over or takes moves them)
@@ -504,11 +507,13 @@ function limitsFirst(m) {
 //             goal) mid is null and spend is 0: nothing extra to spend
 function paceSeries(m, cells = null, starts = [], locks = [], gaps = []) {
   const w = weights();
-  const first = startOfDay(m.w.resetsAt - WEEK);
+  const weekStart = m.w.resetsAt - WEEK;
+  const first = weekOrigin(weekStart);
   const dayIdx = (ms) => Math.round((startOfDay(ms) - first) / DAY);
   const toX = (ms) => dayIdx(ms) + (ms - startOfDay(ms)) / DAY;
   const midnight = (k) => dayStartAfter(first, k); // when day k begins (its turn: dayTurn in core.js)
-  const weekStart = m.w.resetsAt - WEEK;
+  // The day that holds the reset: 0, or -1 when the columns start the next day (its hours are then a stretch with no card)
+  const firstIdx = dayIdx(weekStart);
   const s0 = toX(weekStart);
   const span = toX(m.w.resetsAt);
   const nowX = Math.min(toX(m.now), span);
@@ -517,11 +522,11 @@ function paceSeries(m, cells = null, starts = [], locks = [], gaps = []) {
   // release follows them)
   const bends = new Set();
   for (const p of weightPieces(weekStart, m.w.resetsAt, w)) bends.add(p.from).add(p.to);
-  for (let k = 1; k <= 8; k++) bends.add(midnight(k));
+  for (let k = firstIdx + 1; k <= 8; k++) bends.add(midnight(k));
   // The hours outside the active window (none without one), inside the week: [{ x0, x1 }]
   const rest = [];
   const a = activeHours();
-  for (let k = 0; a && k <= 7; k++) {
+  for (let k = firstIdx; a && k <= 7; k++) {
     let cur = Math.max(midnight(k), weekStart);
     const dayEnd = Math.min(midnight(k + 1), m.w.resetsAt);
     for (const [x, y] of [...activeSpans(midnight(k), a), [dayEnd, dayEnd]]) {
@@ -598,8 +603,18 @@ function paceSeries(m, cells = null, starts = [], locks = [], gaps = []) {
   // Each day's limit: a flat step across its column (see limits below). A past day's is where it began plus the budget
   // it had, as recorded.
   const limits = [];
-  for (let i = 0; i < Math.min(todayIdx, 7); i++) {
+  // The hours after a reset that is not the first column (day -1) share their date with the week before's last day. That
+  // date's record is this week's only when it does not end above where the week stood when the next day began; otherwise
+  // the line stays flat there and the next day's record carries their use.
+  const day0 = m.days[dayKey(midnight(0))];
+  const day0Start = todayIdx === 0 ? 100 - m.leftAtDayStart : day0 && typeof day0.endUsed === "number" ? day0.endUsed - (day0.spent || 0) : m.w.used;
+  const recordOf = (i) => {
     const rec = m.days[dayKey(midnight(i))];
+    if (i >= 0) return rec;
+    return rec && typeof rec.endUsed === "number" && rec.endUsed <= day0Start + 0.5 ? rec : null;
+  };
+  for (let i = firstIdx; i < Math.min(todayIdx, 7); i++) {
+    const rec = recordOf(i);
     const x0 = Math.max(i, s0);
     const y0 = end;
     if (rec && rec.budget > 0) limits.push({ x0, x1: i + 1, y: Math.min(y0 + rec.budget, 100), when: "past" });
@@ -620,7 +635,7 @@ function paceSeries(m, cells = null, starts = [], locks = [], gaps = []) {
   }
   // Today: from what was used when the day started to what is used now
   const startToday = 100 - m.leftAtDayStart;
-  if (todayIdx >= 0 && nowX >= s0) {
+  if (todayIdx >= firstIdx && nowX >= s0) {
     if (startToday > end || used.length === 1) used.push({ x: Math.max(todayIdx, s0), y: Math.max(startToday, end) });
     const y0 = Math.max(startToday, end);
     const todayFrom = Math.max(midnight(todayIdx), weekStart);
@@ -640,15 +655,19 @@ function paceSeries(m, cells = null, starts = [], locks = [], gaps = []) {
     if (!m.dayOff && !m.reserveMode) addOver(Math.max(todayIdx, s0), nowX, y0, m.spent, m.budget, dropped ? dropped.pre : steps);
   }
 
-  // Today's limit and the days ahead, the same numbers as the day cards (dayEnds). The week's last hours after the
-  // seventh day (the reset day's morning) can take the rest, up to the goal.
-  if (m.limit !== null && todayIdx >= 0 && todayIdx < 7) limits.push({ x0: Math.max(todayIdx, s0), x1: Math.min(todayIdx + 1, span), y: m.limit, when: "today" });
+  // Today's limit and the days ahead, the same numbers as the day cards (dayEnds). Today's step is drawn wherever today
+  // is, also in a stretch with no card (the hours after the reset, or the week's last hours after the seventh day).
+  if (m.limit !== null && todayIdx >= firstIdx) limits.push({ x0: Math.max(todayIdx, s0), x1: Math.min(todayIdx + 1, span), y: m.limit, when: "today" });
   const ends = dayEnds(m);
   for (let i = Math.max(todayIdx + 1, 0); i < 7; i++) {
     if (ends[i] !== null && i < span) limits.push({ x0: Math.max(i, s0), x1: Math.min(i + 1, span), y: ends[i], when: "future" });
   }
-  if (span > 7 + 1e-6 && todayIdx < 7) limits.push({ x0: Math.max(7, s0), x1: span, y: m.g.goal, when: "future" });
-  else if (span > 7 + 1e-6 && todayIdx >= 7 && m.limit !== null) limits.push({ x0: Math.max(7, s0), x1: span, y: m.limit, when: "today" });
+  // The week's last hours after the seventh day take the rest of the plan: up to its ceiling at the reset (the goal,
+  // or under it when the reserve is never released), and never under the step before them
+  if (span > 7 + 1e-6 && todayIdx < 7) {
+    const before = limits.length ? limits[limits.length - 1].y : m.w.used;
+    limits.push({ x0: Math.max(7, s0), x1: span, y: Math.max(planCeiling(m.w.resetsAt, m.w.resetsAt, m.g, w), before), when: "future" });
+  }
 
   // Today's pace (m.todayPace) from now: up to today's limit when it gets there (short is the rest of the day, along the
   // limit), or to the end of the day. Outside the active hours it stays flat.
@@ -823,9 +842,11 @@ async function saveManual({ weekly, session, sessionReset, sessionResetAt, ancho
 
 // Past weeks (the "4 wk" key on the chart)
 // The last n weeks before this one, as the history keeps them: where each week stood at the end of each of its days.
-// x is in days from the midnight that starts that week's first day, as in paceSeries, so the weeks line up with this one.
-// The reset day belongs to the new week, so a week's points are its first seven days. A first day that only has a
-// reading from before its reset still holds the week before's number: when it is higher than the next day's, it is dropped.
+// x is in days from the start of that week's first day (weekOrigin), as in paceSeries, so the weeks line up with this one.
+// A week's points are its seven day columns. When the reset's day is the first column, it may only have a reading from
+// before its reset and still hold the week before's number: when it is higher than the next day's, it is dropped. When
+// the reset's weekday is the seventh column, that date may hold the week after's number (a reading after the next reset
+// starts it over): when it is lower than the day before's, it is dropped.
 // A week with no day recorded is left out. end is where the week finished, fullDay the day it reached 100% (or null).
 // gross is what the week really used, give-backs included, and gpts its line on the same axis (it can pass 100%):
 // a day adds the rise of its end, or its own use when that is more (a day Claude gave part of the week back ends
@@ -834,14 +855,15 @@ function pastWeeks(days, resetsAt, n = 4) {
   const out = [];
   for (let k = 1; k <= n; k++) {
     const start = resetsAt - (k + 1) * WEEK;
-    const first = startOfDay(start);
+    const first = weekOrigin(start);
     const raw = [];
     for (let i = 0; i < 7; i++) {
       const ms = dayStartAfter(first, i);
       const rec = days && days[dayKey(ms)];
       if (rec && typeof rec.endUsed === "number") raw.push({ i, ms, y: Math.min(Math.max(rec.endUsed, 0), 100), spent: Number.isFinite(rec.spent) ? rec.spent : 0 });
     }
-    if (raw.length > 1 && raw[0].i === 0 && raw[0].y > raw[1].y) raw.shift();
+    if (first <= start && raw.length > 1 && raw[0].i === 0 && raw[0].y > raw[1].y) raw.shift();
+    if (first > start && raw.length > 1 && raw[raw.length - 1].i === 6 && raw[raw.length - 1].y < raw[raw.length - 2].y) raw.pop();
     if (!raw.length) continue;
     const pts = [{ x: (start - first) / DAY, y: 0 }];
     const gpts = [{ ...pts[0] }];

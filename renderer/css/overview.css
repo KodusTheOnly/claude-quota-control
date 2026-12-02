@@ -369,13 +369,16 @@ html[data-screens="paper"]:not([data-theme="dark"]) .pleds i.at { box-shadow: no
 /* The seven days: three rows each (name and date; the %, its level shape and the tag; the budget bar), and the state
    between them on a day with no reading */
 .dg { grid-column: 1; grid-row: 3; border-top: 1px solid var(--sline); background: var(--scr); }
-/* --ax is the chart's axis in days (week.js), from the reset to the next one; --dw is the part of it up to the seventh
-   midnight. The days cover only that part (the first column is narrower: its day starts at the reset; week.js sets the
-   columns) and leave the last stretch empty, under the chart's. The line above them is the hours' bottom edge, so it runs on. */
-.days { grid-column: 2; grid-row: 3; position: relative; z-index: 1; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); width: calc(100% * var(--dw, 7) / var(--ax, 7)); }
+/* --ax is the chart's axis in days (week.js), from the reset to the next one; --dw is the part of it the seven days
+   cover and --dl where they start on it. The days cover only that part (the first column is narrower when its day starts
+   at the reset, the last one when it ends at the reset; week.js sets the columns) and leave the stretch with no day empty,
+   under the chart's: after the seventh day, or before the first. The line above them is the hours' bottom edge, so it runs on. */
+.days { grid-column: 2; grid-row: 3; position: relative; z-index: 1; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin-left: calc(100% * var(--dl, 0) / var(--ax, 7)); width: calc(100% * var(--dw, 7) / var(--ax, 7)); }
 .day:last-child { border-right: 1px solid var(--crt-grid-day); }
-/* What is left of the row after the seventh day: the hours up to the reset. It says so when it has the room. */
-.dend { grid-column: 2; grid-row: 3; justify-self: end; position: relative; z-index: 1; display: flex; flex-direction: column; gap: .1rem; min-width: 0; overflow: hidden; width: calc(100% * (var(--ax, 7) - var(--dw, 7)) / var(--ax, 7)); container: dend / inline-size; font: 400 var(--fs-xs)/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; color: var(--sm); }
+/* The stretch of the row with no day (--ew wide): the hours up to the reset after the seventh day, or the hours after the
+   reset before the first one (.atstart). It says where the reset is when it has the room. */
+.dend { grid-column: 2; grid-row: 3; justify-self: end; position: relative; z-index: 1; display: flex; flex-direction: column; gap: .1rem; min-width: 0; overflow: hidden; width: calc(100% * var(--ew, 0) / var(--ax, 7)); container: dend / inline-size; font: 400 var(--fs-xs)/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; color: var(--sm); }
+.dend.atstart { justify-self: start; }
 .dend > * { margin: 0 .5rem; }
 .dend b { margin-top: .3rem; font-weight: 600; }
 @container dend (max-width: 5.5rem) { .dend > * { display: none; } }

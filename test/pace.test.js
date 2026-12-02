@@ -102,10 +102,12 @@ test("the chart's axis starts at the reset, but keeps at least 16 hours for the 
   // Reset at 08:00: the axis starts right at the reset, nothing before it takes room
   const s = run(reading(), "paceSeries(__m)");
   assert.ok(Math.abs(s.a0 - s.s0) < 1e-9);
-  // Reset at 15:00: the axis starts at 08:00 that day, and the hours up to the reset stay on it (shaded)
+  // Reset at 11:00: the axis starts at 08:00 that day, and the hours up to the reset stay on it (shaded)
   const sb = load(at(2026, 10, 30, 20));
-  const late = at(2026, 10, 28, 15);
-  assert.equal(vm.runInContext(`chartAxisStart(${late})`, sb), at(2026, 10, 28, 8));
+  assert.equal(vm.runInContext(`chartAxisStart(${at(2026, 10, 28, 11)})`, sb), at(2026, 10, 28, 8));
+  // Reset at 15:00: that weekday has more hours at the end of the week, so it is the last column (weekOrigin) and the
+  // hours after the reset are a narrow stretch: the axis starts right at the reset
+  assert.equal(vm.runInContext(`chartAxisStart(${at(2026, 10, 28, 15)})`, sb), at(2026, 10, 28, 15));
   // Reset at midnight: the first day is whole
   assert.equal(vm.runInContext(`chartAxisStart(${at(2026, 10, 28)})`, sb), at(2026, 10, 28));
 });

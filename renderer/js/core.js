@@ -74,12 +74,28 @@ function calendarDayStart(ms) {
   const d = new Date(ms);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 }
+// The day the week's seven day columns start on (the chart's x = 0, the cards, the past weeks). The reset's weekday is
+// in the week twice: its hours after the reset and the hours before the next one. Its column goes to the part with more
+// active hours (more hours, without active hours): the reset's own day, unless the reset is late in the day or falls
+// before the day turns (dayTurn). Then the columns start on the next day, the reset's weekday is the seventh column and
+// its first hours are the narrow stretch with no card. A tie keeps the reset's day.
+function weekOrigin(weekStart, a = activeHours()) {
+  const turn = dayTurn(a);
+  const next = dayStartAfter(weekStart, 1, turn);
+  const end = weekStart + WEEK;
+  const head = activeHoursBetween(weekStart, next, a);
+  const tail = activeHoursBetween(startOfDay(end, turn), end, a);
+  return tail > head + 1e-9 ? next : startOfDay(weekStart, turn);
+}
 // Where the week chart's axis starts (the hours and the day columns too): at the reset, so the hours before it take no
-// room. The first day's column keeps at least 16 hours, so its card stays readable: with a reset later than 08:00 the
-// axis starts at 08:00 that day, and the hours from there to the reset are shaded as "not this week".
+// room. When the reset's day is the first column, it keeps at least 16 hours, so its card stays readable: with a reset
+// later than 08:00 the axis starts at 08:00 that day, and the hours from there to the reset are shaded as "not this week".
+// When the columns start the next day (weekOrigin), the hours after the reset are a narrow stretch and the axis starts at the reset.
 const CHART_FIRST_DAY_MIN = 16 * HOUR;
 function chartAxisStart(weekStart) {
-  return Math.min(weekStart, startOfDay(weekStart) + DAY - CHART_FIRST_DAY_MIN);
+  const first = weekOrigin(weekStart);
+  if (first > weekStart) return weekStart;
+  return Math.min(weekStart, first + DAY - CHART_FIRST_DAY_MIN);
 }
 function fmtDur(ms) {
   if (ms <= 0) return t("dur.now");
