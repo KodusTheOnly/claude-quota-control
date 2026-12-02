@@ -20,12 +20,22 @@ const OFF_SEEN = 0.25; // a weekday used in at most a quarter of the weeks...
 const OFF_SHARE = 0.25; // ...and under a quarter of a normal day is suggested as Off
 const LIGHT_UNDER = 0.7; // under this share of a normal day: Light
 const HEAVY_OVER = 1.4; // over it: Heavy
+const DEMAND_MAX = 250; // a week that locked early is never read as wanting more than this % of a week
 
 // The past weeks (pastWeeks in compute.js) with enough readings, newest first:
 // [{ start, end, full, pts, byDow }], byDow being the points of the week each weekday used.
 // A day with no reading has no point: what it used shows up on the next day that has one, as in the history.
 // A week where Claude gave part of it back is learned from what it really used (its gross line), not from where
 // its % ended: end and pts are that line, and full says the week reached 100% at some point.
+// demand is where the week would have ended without the limit: a week that reached 100% on its fourth day was on
+// its way to 175%, and counting it as 100% would make the usual pace too low for someone who often runs out.
+// It is the pace up to the end of the day it reached 100%, carried over the whole week (never under end).
+function weekDemand(wk) {
+  if (wk.fullDay === null) return wk.gross;
+  const hitAfter = (dayStartAfter(wk.fullDay) - wk.start) / DAY;
+  if (!(hitAfter > 0 && hitAfter < 7)) return wk.gross;
+  return Math.max(Math.min((100 * 7) / hitAfter, DEMAND_MAX), wk.gross);
+}
 function learnWeeks(days, resetsAt) {
   const out = [];
   for (const wk of pastWeeks(days, resetsAt, LEARN_WEEKS)) {
@@ -38,20 +48,21 @@ function learnWeeks(days, resetsAt) {
       byDow[dow] += p.y - prev;
       prev = p.y;
     }
-    out.push({ start: wk.start, end: wk.gross, full: wk.fullDay !== null, pts: wk.gpts, byDow });
+    out.push({ start: wk.start, end: wk.gross, demand: weekDemand(wk), full: wk.fullDay !== null, pts: wk.gpts, byDow });
   }
   return out;
 }
 
 // What the weeks have in common: { n, weeks, avg (points per weekday), seen (share of the weeks with use on that
-// weekday), total (sum of avg), meanEnd (where a week usually ends) }, or null with no week to learn from
+// weekday), total (sum of avg), meanEnd (where a week usually ends, or would without the limit: demand) }, or null
+// with no week to learn from
 function learnProfile(days, resetsAt) {
   const weeks = learnWeeks(days, resetsAt);
   const n = weeks.length;
   if (!n) return null;
   const avg = [0, 0, 0, 0, 0, 0, 0].map((_, d) => weeks.reduce((s, w) => s + w.byDow[d], 0) / n);
   const seen = [0, 0, 0, 0, 0, 0, 0].map((_, d) => weeks.filter((w) => w.byDow[d] >= 0.5).length / n);
-  return { n, weeks, avg, seen, total: avg.reduce((s, x) => s + x, 0), meanEnd: weeks.reduce((s, w) => s + w.end, 0) / n };
+  return { n, weeks, avg, seen, total: avg.reduce((s, x) => s + x, 0), meanEnd: weeks.reduce((s, w) => s + w.demand, 0) / n };
 }
 
 // How heavy each day of this week is for the projection: the plan's weights with no past week (returned as they
@@ -108,7 +119,7 @@ function forecastCalibration(L, x, elapsed, left) {
     const others = L.n - 1;
     const k0 = priorDays(others);
     if (elapsed + k0 < 0.5) continue;
-    const usual = others ? (L.meanEnd * L.n - wk.end) / others / 7 : 0;
+    const usual = others ? (L.meanEnd * L.n - wk.demand) / others / 7 : 0;
     const at = Math.min(pastWeekAt(wk, x), wk.end);
     const rate = mixedRate(at, elapsed, usual, k0);
     const pred = at + rate * left;

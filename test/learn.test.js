@@ -89,6 +89,29 @@ test("the profile is what each weekday used, averaged over the weeks", () => {
   near(L.meanEnd, 74);
 });
 
+test("a week that ran out early is learned from where it was heading, not from the 100% it stopped at", () => {
+  // 25 points a day from Tuesday 08:00: 100% at the end of Friday, 3.67 days in, on its way to 191%
+  const L = ev(`learnProfile(__days, ${RESET})`, { days: history(1, [25, 25, 25, 25, 25, 25, 25]) });
+  assert.equal(L.weeks[0].end, 100);
+  assert.equal(L.weeks[0].full, true);
+  near(L.weeks[0].demand, 700 / (3 + 2 / 3), 1e-6);
+  near(L.meanEnd, L.weeks[0].demand);
+  // From the first minute the projection walks at that pace, not at 100% a week
+  const p = ev(`learnedProjection(0, ${RESET}, ${at(2026, 11, 10, 8) + 60000}, ${JSON.stringify(EVEN)}, learnProfile(__days, ${RESET}))`, { days: history(1, [25, 25, 25, 25, 25, 25, 25]) });
+  assert.ok(p.projected > 150, `projected ${p.projected}`);
+});
+
+test("a week that reached 100% only on its last day reads close to 100%, and one that never did reads as it ended", () => {
+  // 15 a day: 100% on Monday, the last day (6.67 days in)
+  const late = ev(`learnProfile(__days, ${RESET})`, { days: history(1, [15, 15, 15, 15, 15, 15, 15]) });
+  near(late.weeks[0].demand, 105, 1e-6);
+  const never = ev(`learnProfile(__days, ${RESET})`, { days: history(4, OFFICE) });
+  assert.ok(never.weeks.every((w) => !w.full && w.demand === w.end));
+  // Never over DEMAND_MAX, however early the limit came
+  const early = ev(`learnProfile(__days, ${RESET})`, { days: history(1, [100, 100, 100, 100, 100, 100, 100]) });
+  assert.equal(early.weeks[0].demand, 250);
+});
+
 test("with past weeks the projection answers in the first minute, near where a week usually ends", () => {
   const p = ev(`learnedProjection(0, ${RESET}, ${at(2026, 11, 10, 8) + 60000}, ${JSON.stringify(EVEN)}, learnProfile(__days, ${RESET}))`, { days: history(4, OFFICE) });
   assert.equal(p.weeks, 4);
