@@ -75,15 +75,88 @@ function paintWeekZones(bar, m) {
 
 // Where the week ends, on its bar. The projection is a dashed line like the chart's, from what is used to a dot where the
 // week ends. Under the plan's ceiling, what would be left over is a dashed box at the end ("+9%"). Past the limit the bar
-// makes room on its right and the line runs out of it in red to the dot, with the time the limit comes. On the reserve,
-// or with no projection yet, only the use shows.
-const WEEK_OVER_MAX = 150; // the red stub stops growing here, so the bar never gets too short
+// still ends at 100%, and breaks there: its end cracks and burns, and sparks and glitched pieces fly out into a fixed room
+// on its right. How badly it breaks says how far past the limit the pace leads (burstLevel); the time the limit comes is
+// in its tooltip (the chips and the chart say it too). On the reserve, or with no projection yet, only the use shows.
+const WEEK_OVER_MAX = 150;
+const BURST_ROOM = "3.9rem"; // the room on the right of a broken bar, for what flies out of it
+// 0 under the limit, then 1 (a crack, up to 110%), 2 (broken, up to 135%), 3 (blown open)
+function burstLevel(end) {
+  if (!(end > 100)) return 0;
+  return end < 110 ? 1 : end < 135 ? 2 : 3;
+}
+// The broken end, drawn once: inside the bar its bitten edge, the burn and the cracks; outside it the arcs, the glitched
+// pieces (each with a blue ghost) and the sparks. Each part has the levels it shows at (CSS: x1, x2, x3 only at that
+// level, g2 from 2 up). data-d is when a piece flies out as the bar breaks.
+const BURST_BREAK = `<svg viewBox="0 0 48 18" preserveAspectRatio="none">
+<defs><linearGradient id="wScorch" x1="0" x2="1"><stop offset="0" stop-color="currentColor" stop-opacity="0"/><stop offset=".55" stop-color="currentColor" stop-opacity=".8"/><stop offset="1" stop-color="#000" stop-opacity=".85"/></linearGradient></defs>
+<rect class="sc x1" x="34" width="14" height="18"/><rect class="sc x2" x="22" width="26" height="18"/><rect class="sc x3" x="8" width="40" height="18"/>
+<path class="ck x1" d="M44,6 L37,4"/><path class="ck g2" d="M43,5 L34,3 L27,5 M44,12 L36,14 L29,12"/><path class="ck x3" d="M38,9 L26,9 L16,7 M37,5 L30,1 M39,13 L31,17"/>
+<polygon class="bite x1" points="48,0 46,0 43,5 47,9 44,13 46,18 48,18"/><polyline class="edge x1" points="46,0 43,5 47,9 44,13 46,18"/>
+<polygon class="bite x2" points="48,0 44,0 40,4 46,8 41,12 45,18 48,18"/><polyline class="edge x2" points="44,0 40,4 46,8 41,12 45,18"/>
+<polygon class="bite x3" points="48,0 41,0 36,5 44,8 37,12 43,18 48,18"/><polyline class="edge x3" points="41,0 36,5 44,8 37,12 43,18"/>
+</svg>`;
+const burstSlice = (cls, x, y, w, h, d) => `<g class="sl ${cls}" data-d="${d}"><rect class="g" x="${x + 3}" y="${y}" width="${w}" height="${h}"/><rect class="r" x="${x}" y="${y}" width="${w}" height="${h}"/></g>`;
+const burstSpark = (cls, x, y, d) => `<path class="sp ${cls}" data-d="${d}" d="M${x - 2},${y - 2} L${x + 2},${y + 2} M${x + 2},${y - 2} L${x - 2},${y + 2}"/>`;
+const BURST_OUT = `<svg viewBox="0 0 60 40">
+<polyline class="arc x1" points="2,20 6,15 9,20 14,13"/><polyline class="arc g2" points="2,18 10,10 15,17 24,7"/><polyline class="arc x3" points="2,23 12,31 18,26 30,36"/>
+${burstSlice("x2", 15, 22, 16, 3, 0.18)}${burstSlice("x2", 29, 13, 10, 3, 0.26)}
+${burstSlice("x3", 9, 18, 22, 3, 0.12)}${burstSlice("x3", 34, 10, 14, 4, 0.2)}${burstSlice("x3", 36, 27, 12, 3, 0.28)}${burstSlice("x3", 52, 19, 8, 3, 0.36)}
+${burstSpark("x1", 19, 10, 0.2)}${burstSpark("x2", 40, 5, 0.3)}${burstSpark("x3", 30, 3, 0.24)}${burstSpark("x3", 56, 33, 0.4)}${burstSpark("x3", 46, 8, 0.32)}
+</svg>`;
+function buildBurst() {
+  const out = $("wBurst");
+  if (out.firstChild) return;
+  out.innerHTML = BURST_OUT;
+  $("wBreak").innerHTML = BURST_BREAK;
+  // The page allows no inline style attributes, so the delays are set here
+  for (const el of out.querySelectorAll("[data-d]")) el.style.setProperty("--d", `${el.dataset.d}s`);
+}
+
+// The bar breaks with a bang when it gets worse (a new level, or the first time it shows broken): it shakes, flashes,
+// cracks and throws its pieces out. Then, like a real short circuit, the broken end sparks for a few seconds (.live:
+// the arcs flicker, the pieces glitch, the sparks pop), goes quiet for a few seconds with only the burnt hole, and
+// sparks again, never quite on the same beat. Full motion only, and only while the window can be seen; with less motion
+// the pieces simply stay out, still (CSS).
+let burstShown = 0;
+let burstTimer = null;
+function burstChanged(bar, level) {
+  const prev = burstShown;
+  burstShown = level;
+  if (level > prev && motionLevel() !== "off") {
+    const wait = document.querySelector(".dash.power-on") ? 700 : 0; // after the screens power on
+    setTimeout(() => burstShown && burstPlay(bar, "rupt", 1400), wait);
+  }
+  if (!level) bar.classList.remove("live");
+  burstCycle(bar, level > prev ? 2600 : 1500);
+}
+function burstPlay(bar, cls, ms) {
+  bar.classList.remove("rupt", "live");
+  void bar.offsetWidth;
+  bar.classList.add(cls);
+  clearTimeout(bar._burstEnd);
+  bar._burstEnd = setTimeout(() => bar.classList.remove(cls), ms);
+}
+function burstCycle(bar, wait) {
+  if (burstTimer || !burstShown) return;
+  burstTimer = setTimeout(() => {
+    burstTimer = null;
+    if (!burstShown) return;
+    // Nobody sees it (or it should not move): look again later, without sparking
+    if (document.hidden || motionLevel() !== "full" || bar.classList.contains("rupt")) return burstCycle(bar, 3000);
+    const live = 2000 + Math.random() * 1500;
+    burstPlay(bar, "live", live);
+    burstCycle(bar, live + 2500 + Math.random() * 2500); // the sparks, then the quiet
+  }, wait);
+}
+
 function paintWeekEnd(bar, m) {
   const proj = m.lv.proj && !m.reserveMode ? m.lv.proj.projected : null;
   const used = clamp100(m.w.used);
   const end = proj === null ? null : Math.min(proj, WEEK_OVER_MAX);
-  const over = end !== null && end > 100;
-  bar.parentElement.style.setProperty("--bw", over ? `${(100 / end) * 100}%` : "100%");
+  const level = burstLevel(end);
+  const over = level > 0;
+  bar.parentElement.style.setProperty("--bw", over ? `calc(100% - ${BURST_ROOM})` : "100%");
   bar.style.setProperty("--pj-l", `${used}%`);
   bar.style.setProperty("--pj-w", end === null ? "0%" : `${Math.max(Math.min(end, 100) - used, 0)}%`);
   bar.classList.toggle("has-pj", end !== null);
@@ -100,24 +173,32 @@ function paintWeekEnd(bar, m) {
   setTip(gh, "ghost", `+${spare}%`);
   setTip(bar.querySelector(".pj"), "pj", end === null ? "" : `+${r0(Math.max(Math.min(end, 100) - used, 0))}% → ~${r0(Math.min(proj, 100))}%`, over);
 
+  buildBurst();
   const bu = $("wBurst");
-  bu.classList.toggle("hidden", !over);
-  bu.style.setProperty("--bu-w", over ? `${end - 100}%` : "0%");
+  const bk = $("wBreak");
+  const ov = $("wOver"); // under the broken end, how far past the limit the pace leads: "+34%"
+  for (const el of [bu, bk, ov]) el.classList.toggle("hidden", !over);
+  const overBy = over ? Math.max(asShownPct(proj) - 100, 1) : 0;
+  ov.textContent = over ? `+${overBy}%` : "";
+  bar.dataset.burst = String(level);
+  // The break says when the week hits 100% and for how long Claude stops; the number, where the pace would end and by how
+  // much it runs over. Early in a week with history both come from the usual weeks, and say so.
   const lock = m.lv.lock;
-  const lockWhen = over && lock && lock.at !== null ? `${shortWeekday(new Date(lock.at))} ${fmtTime(lock.at)}` : "";
-  $("wBurstTx").textContent = lockWhen ? `⊘ ${fmtTime(lock.at)}` : "";
-  setTip(bu, "burst", lockWhen ? `⊘ ${lockWhen}` : "", true);
+  const at = (ms) => `${shortWeekday(new Date(ms))} ${fmtTime(ms)}`;
+  const usual = over && usualPaceOnly(m) ? t("tip.burstUsual") : "";
+  const breakV = over && lock && lock.at !== null ? t("tip.burstV", { when: at(lock.at), dur: lockDur(lock.hours), reset: at(m.w.resetsAt) }) + usual : "";
+  for (const el of [bu, bk]) setTip(el, "burst", breakV, true);
+  setTip(ov, "over", over ? t("tip.overV", { pct: asShownPct(proj), over: `${overBy}%` }) + usual : "", true);
+  burstChanged(bar, level);
   fitWeekEnd();
 }
 
-// The figures in the dashed box and the red stub only show when they fit inside them
+// The figure in the dashed box only shows when it fits inside it
 function fitWeekEnd() {
-  for (const id of ["wGhost", "wBurst"]) {
-    const box = $(id);
-    const tx = box.firstElementChild;
-    tx.classList.remove("hidden");
-    if (!box.classList.contains("hidden") && tx.offsetWidth > box.clientWidth - 4) tx.classList.add("hidden");
-  }
+  const box = $("wGhost");
+  const tx = box.firstElementChild;
+  tx.classList.remove("hidden");
+  if (!box.classList.contains("hidden") && tx.offsetWidth > box.clientWidth - 4) tx.classList.add("hidden");
 }
 
 function renderWeek(m, fresh = false) {
