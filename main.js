@@ -342,11 +342,21 @@ function createWindow() {
     }
   });
 
+  // A quit that started and then did not finish (a cancelled Windows shutdown, say) leaves the window
+  // destroyed while the tray lives on; showWindow builds a new one
+  win.on("closed", () => {
+    win = null;
+    rendererIsReady = false;
+  });
+
   lockToApp(win.webContents);
 }
 
 function showWindow() {
-  if (!win) return;
+  if (!win || win.isDestroyed()) {
+    quitting = false;
+    createWindow();
+  }
   hidePopup();
   if (win.isMinimized()) win.restore();
   showSaved();

@@ -631,6 +631,21 @@ test("a window opened normally paints before it shows, as before", async (t) => 
   assert.equal(app.win.opts.paintWhenInitiallyHidden, true);
 });
 
+test("a window destroyed by a quit that never finished is made again from the tray", async (t) => {
+  const app = await loadMain(t, { settings: CONNECTED });
+  app.ipc.on["renderer-ready"]();
+  app.appEvents["before-quit"](); // the quit starts (a Windows shutdown, say) and is then cancelled
+  app.win.isDestroyed = () => true;
+  app.win.emit("closed");
+  assert.doesNotThrow(() => app.tray.emit("double-click"));
+  const fresh = app.windows.filter((w) => !w.opts.transparent).at(-1);
+  assert.notEqual(fresh, app.win, "a new window");
+  assert.equal(fresh.isVisible(), true);
+  let prevented = false;
+  fresh.emit("close", { preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, true, "closing it hides it to the tray again");
+});
+
 test("a notification click opens the window, and the notification is kept alive until then", async (t) => {
   const app = await loadMain(t, { notifications: true });
   app.ipc.on["notify"]({}, { key: "k1", title: "T", body: "B" });
