@@ -73,9 +73,8 @@ function compute(src) {
   // Where the week can go today, and whether today's pace lasts until the end of the day
   m.limit = todayLimit(m);
   m.dayEnd = todayEnd(now, w.resetsAt);
-  m.todayPace = m.limit === null || rolled
-    ? null
-    : todayPace(spent, m.limit - w.used, todayUseStart((state.settings && state.settings.readings) || [], usedStart, now), now, m.dayEnd);
+  const activeUse = m.limit === null || rolled ? null : todayActiveUse((state.settings && state.settings.readings) || [], now);
+  m.todayPace = activeUse ? todayPace(activeUse.spent, m.limit - w.used, activeUse.start, now, m.dayEnd) : null;
   m.math = mathRows(m);
   m.week = weekPlan(m);
   return m;
@@ -103,18 +102,29 @@ function todayLimit(m) {
   return Math.min(m.usedStart + m.budget, m.g.goal);
 }
 
-// When today's use began, for today's pace: the last reading still at the day's start before the first one that went
-// up today (the use came after it), never before midnight. The pace only counts active hours, so a start before the
-// window makes no difference. null when no reading shows today's use yet.
-function todayUseStart(readings, usedStart, now) {
-  const midnight = startOfDay(now);
+// Today's use inside the active hours, for today's pace, from the readings: { spent, start }. Between two readings the
+// rise is taken as spread evenly over that time, and only its part inside today and inside the active hours counts: a
+// use early in the morning, before the window, does not make the pace look fast (it still lowers what is left).
+// start is where the first stretch with such use began, never before the day began. null when there is none.
+function todayActiveUse(readings, now) {
+  const dayStart = startOfDay(now);
+  const list = (readings || []).filter((r) => r && Number.isFinite(r.at) && Number.isFinite(r.w) && r.at <= now).sort((x, y) => x.at - y.at);
+  let spent = 0;
+  let start = null;
   let prev = null;
-  const list = (readings || []).filter((r) => r && Number.isFinite(r.at) && Number.isFinite(r.w) && r.at <= now);
-  for (const r of list.sort((a, b) => a.at - b.at)) {
-    if (r.at >= midnight && r.w > usedStart + 0.05) return Math.max(prev ?? r.at, midnight);
-    prev = r.at;
+  for (const r of list) {
+    const rise = prev ? r.w - prev.w : 0;
+    if (rise > 0 && r.at > dayStart && r.at > prev.at) {
+      const from = Math.max(prev.at, dayStart);
+      const part = (activeHoursBetween(from, r.at) * HOUR) / (r.at - prev.at);
+      if (part > 0) {
+        spent += rise * part;
+        if (start === null) start = from;
+      }
+    }
+    prev = r;
   }
-  return null;
+  return spent > 0 ? { spent, start } : null;
 }
 
 // Where the week can stand at the end of each day of weekPlan (m.week), for the days ahead (null for the others):
@@ -157,10 +167,7 @@ const hoursToReset = (m) => (m.w.resetsAt - m.now) / HOUR;
 // from where the week fell to and walks to the goal at the reset with the plan's own shape, so it keeps meaning "on
 // plan from here". The budget does not use this line.
 function expectedLine(m, w = weights()) {
-  const dayEnd = (ms) => {
-    const d = new Date(ms);
-    return Math.min(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime(), m.w.resetsAt);
-  };
+  const dayEnd = (ms) => Math.min(dayStartAfter(ms), m.w.resetsAt);
   let f = (ms) => expectedUsed(m.w.resetsAt, dayEnd(ms), w, m.g);
   for (const d of [...(m.drops || [])].sort((x, y) => x.at - y.at)) {
     const prev = f;
@@ -308,8 +315,7 @@ function mathRows(m) {
       ]
     : [];
   // The plan days up to the end of today (the plan counts a day whole from its start: expectedLine)
-  const nd = new Date(m.now);
-  const elapsed = weightedDays(m.w.resetsAt - WEEK, Math.min(new Date(nd.getFullYear(), nd.getMonth(), nd.getDate() + 1).getTime(), m.w.resetsAt));
+  const elapsed = weightedDays(m.w.resetsAt - WEEK, Math.min(dayStartAfter(m.now), m.w.resetsAt));
   const total = weightedDays(m.w.resetsAt - WEEK, m.w.resetsAt);
   rows.week = [
     ["math.used", pct(m.w.used)],
@@ -377,19 +383,16 @@ function mathRows(m) {
 function weekPlan(m, w = weights()) {
   const first = startOfDay(m.w.resetsAt - WEEK);
   const todayIdx = Math.round((startOfDay(m.now) - first) / DAY);
-  const f = new Date(first);
   const from = Math.max(startOfDay(m.now), m.w.resetsAt - WEEK);
   const totalW = weightedDays(from, m.w.resetsAt, w);
   // Today's budget with these weights (m.budget, unless the plan menu is trying another plan)
   const overToday = m.w.used > m.usedStart + planBudget(m.usedStart, m.w.resetsAt, m.now, m.g, w) + 1e-9;
-  const now = new Date(m.now);
-  const tomorrow = Math.min(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime(), m.w.resetsAt);
+  const tomorrow = Math.min(dayStartAfter(m.now), m.w.resetsAt);
   const totalAhead = weightedDays(tomorrow, m.w.resetsAt, w);
   const out = [];
   for (let i = 0; i < 7; i++) {
-    const d = new Date(f.getFullYear(), f.getMonth(), f.getDate() + i);
-    const ms = d.getTime();
-    const dow = d.getDay();
+    const ms = dayStartAfter(first, i);
+    const dow = weekdayOf(ms);
     const wt = w[dow];
     const isToday = i === todayIdx;
     let when = i < todayIdx ? "past" : isToday ? "today" : "future";
@@ -410,7 +413,7 @@ function weekPlan(m, w = weights()) {
       // start of today, plus the part of the reserve its hours release (see planBudget)
       const share = dayShare(ms, m.w.resetsAt, w);
       const planLeft = Math.max(m.g.goal - m.g.reserve - m.usedStart, 0);
-      const end = Math.min(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime(), m.w.resetsAt);
+      const end = Math.min(dayStartAfter(ms), m.w.resetsAt);
       planned = share > 0
         ? (planLeft * share) / Math.max(totalW, share) + reserveReleased(reserveLeft(m.usedStart, m.g), Math.max(ms, from), end, from, m.w.resetsAt, m.g, w)
         : 0;
@@ -504,10 +507,7 @@ function paceSeries(m, cells = null, starts = [], locks = [], gaps = []) {
   const first = startOfDay(m.w.resetsAt - WEEK);
   const dayIdx = (ms) => Math.round((startOfDay(ms) - first) / DAY);
   const toX = (ms) => dayIdx(ms) + (ms - startOfDay(ms)) / DAY;
-  const midnight = (k) => {
-    const d = new Date(first);
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate() + k).getTime();
-  };
+  const midnight = (k) => dayStartAfter(first, k); // when day k begins (its turn: dayTurn in core.js)
   const weekStart = m.w.resetsAt - WEEK;
   const s0 = toX(weekStart);
   const span = toX(m.w.resetsAt);
@@ -526,7 +526,13 @@ function paceSeries(m, cells = null, starts = [], locks = [], gaps = []) {
     const dayEnd = Math.min(midnight(k + 1), m.w.resetsAt);
     for (const [x, y] of [...activeSpans(midnight(k), a), [dayEnd, dayEnd]]) {
       const to = Math.min(x, dayEnd);
-      if (to > cur) rest.push({ x0: toX(cur), x1: to >= m.w.resetsAt ? span : toX(to) });
+      if (to > cur) {
+        const piece = { x0: toX(cur), x1: to >= m.w.resetsAt ? span : toX(to) };
+        // A night split by the day's turn (dayTurn) is one resting piece
+        const last = rest[rest.length - 1];
+        if (last && Math.abs(last.x1 - piece.x0) < 1e-9) last.x1 = piece.x1;
+        else rest.push(piece);
+      }
       cur = Math.max(cur, y);
     }
   }
@@ -829,10 +835,9 @@ function pastWeeks(days, resetsAt, n = 4) {
   for (let k = 1; k <= n; k++) {
     const start = resetsAt - (k + 1) * WEEK;
     const first = startOfDay(start);
-    const d0 = new Date(first);
     const raw = [];
     for (let i = 0; i < 7; i++) {
-      const ms = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + i).getTime();
+      const ms = dayStartAfter(first, i);
       const rec = days && days[dayKey(ms)];
       if (rec && typeof rec.endUsed === "number") raw.push({ i, ms, y: Math.min(Math.max(rec.endUsed, 0), 100), spent: Number.isFinite(rec.spent) ? rec.spent : 0 });
     }

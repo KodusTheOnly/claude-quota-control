@@ -78,15 +78,16 @@ test("a whole day keeps its weight; only the partial days at the edges of the we
   const reset = at(2026, 11, 10, 8);
   const budget = (settings, now) => ev(load(now, settings), `dayBudget(60, ${reset}, ${now}, ${JSON.stringify(EVEN)})`);
   const share = (settings, ms) => ev(load(ms, settings), `dayShare(${ms}, ${reset}, ${JSON.stringify(EVEN)})`);
-  const thu = at(2026, 11, 5, 0);
+  const thu = at(2026, 11, 5, 12);
   near(share(NIGHT_OWL, thu), share({}, thu), "a midweek day");
-  // Thursday splits what is left with Fri..Mon and the last Tuesday's night hours (8/24 of a day, or 1/16 with the window)
+  // Without a window, Thursday splits what is left with Fri..Mon and the last Tuesday's 8 night hours. With the window
+  // (09:00 to 01:00, so the day turns at 05:00), Monday's day holds Tuesday 00:00 to 01:00, and Tuesday 05:00 to the
+  // reset at 08:00 has no active hours: the last planned day is Monday.
   near(budget({}, thu), 60 / (5 + 8 / 24));
-  near(budget(NIGHT_OWL, thu), 60 / (5 + 1 / 16));
-  // The last Monday: the week ends Tue 08:00, so without a window Tuesday's 8 night hours share the rest
-  const mon = at(2026, 11, 9, 0);
+  near(budget(NIGHT_OWL, thu), 60 / 5);
+  const mon = at(2026, 11, 9, 12);
   near(budget({}, mon), (60 * 1) / (1 + 8 / 24));
-  near(budget(NIGHT_OWL, mon), (60 * 1) / (1 + 1 / 16));
+  near(budget(NIGHT_OWL, mon), 60);
 });
 
 test("the pace reaches its target inside the window, never in the night", () => {
@@ -198,7 +199,7 @@ test("the collector gives the same budget in the last hours outside the window",
   const fn = (name) => src.match(new RegExp("function " + name + "\\([\\s\\S]*?\\r?\\n}\\r?\\n"))[0];
   const sb = { Date };
   vm.createContext(sb);
-  vm.runInContext(`const DAY_MS = 86400000;\n${fn("activeSpans")}${fn("weightedDays")}${fn("dayBudget")}`, sb);
+  vm.runInContext(`const DAY_MS = 86400000;\n${["dayTurn", "dayOf", "dayStartAfter", "weekdayOf", "activeSpans", "weightedDays", "dayBudget"].map(fn).join("")}`, sb);
   const reset = at(2026, 11, 10, 8);
   const a = JSON.stringify(DAYTIME.activeHours);
   near(ev(sb, `dayBudget(12, ${reset}, ${at(2026, 11, 10, 0, 23)}, ${JSON.stringify(EVEN)}, ${a})`), 12);

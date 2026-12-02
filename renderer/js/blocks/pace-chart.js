@@ -428,7 +428,7 @@ function lockIcon(x, y, r, { hollow = false, extra = false, red, amber, ink }) {
 // The padlock's tip: when the limit was hit (or between which readings), when Claude is back and for how long it was locked
 // "15:08" today, "Tue 17:40" on another day of the week (fmtWhen only names the days ahead)
 function gapWhen(ms, now) {
-  return Math.abs(startOfDay(ms) - startOfDay(now)) < DAY / 2 ? fmtTime(ms) : `${shortWeekday(new Date(ms))} ${fmtTime(ms)}`;
+  return Math.abs(calendarDayStart(ms) - calendarDayStart(now)) < DAY / 2 ? fmtTime(ms) : `${shortWeekday(new Date(ms))} ${fmtTime(ms)}`;
 }
 
 // A steady pseudo-random number in [0, 1) for a dot of the no-reading pattern, so it does not jump at every redraw

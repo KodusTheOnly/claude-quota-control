@@ -30,11 +30,11 @@ function learnWeeks(days, resetsAt) {
   const out = [];
   for (const wk of pastWeeks(days, resetsAt, LEARN_WEEKS)) {
     if (wk.pts.length - 1 < LEARN_MIN_DAYS) continue;
-    const d0 = new Date(startOfDay(wk.start));
+    const first = startOfDay(wk.start);
     const byDow = [0, 0, 0, 0, 0, 0, 0];
     let prev = 0;
     for (const p of wk.gpts.slice(1)) {
-      const dow = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + Math.round(p.x) - 1).getDay();
+      const dow = weekdayOf(dayStartAfter(first, Math.round(p.x) - 1));
       byDow[dow] += p.y - prev;
       prev = p.y;
     }
@@ -64,15 +64,14 @@ function learnProfile(days, resetsAt) {
 function forecastWeights(w, L, resetsAt, a = activeHours()) {
   if (!L || !(L.total > 0)) return w;
   const first = startOfDay(resetsAt - WEEK);
-  const d0 = new Date(first);
-  const dayAt = (i) => new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + i).getTime();
+  const dayAt = (i) => dayStartAfter(first, i);
   const sum = w.reduce((s, x) => s + x, 0);
   const slots = [];
   for (let i = 0; i <= 7; i++) {
     const from = Math.max(dayAt(i), resetsAt - WEEK);
     const to = Math.min(dayAt(i + 1), resetsAt);
-    const dow = new Date(dayAt(i)).getDay();
-    // The part of this calendar day that is inside the week (of its active hours, when set)
+    const dow = weekdayOf(dayAt(i));
+    // The part of this day that is inside the week (of its active hours, when set)
     const part = to > from ? weightedDays(from, to, [1, 1, 1, 1, 1, 1, 1], a) : 0;
     const learned = i < 7 ? (L.avg[dow] * 7) / L.total : 0;
     const share = w[dow] === 0 || !(sum > 0) ? 0 : (L.n * learned + ((w[dow] * 7) / sum) * part) / (L.n + 1);

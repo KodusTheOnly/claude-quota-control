@@ -328,6 +328,9 @@ function renderActiveSettings() {
   }
   for (const o of $("activeFrom").options) o.disabled = Number(o.value) === a.end;
   for (const o of $("activeTo").options) o.disabled = Number(o.value) === a.start;
+  // A window that runs past midnight moves the day's turn into the rest (dayTurn in core.js): say when
+  const turn = dayTurn(a);
+  $("activeTurn").textContent = turn > 0 ? t("active.turn", { time: `${pad(turn)}:00` }) : "";
 }
 async function saveActive(activeHoursValue) {
   await saveSetting({ activeHours: activeHoursValue });

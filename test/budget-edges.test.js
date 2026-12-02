@@ -40,7 +40,7 @@ function collector() {
   const fn = (name) => src.match(new RegExp("function " + name + "\\([\\s\\S]*?\\r?\\n}\\r?\\n"))[0];
   const sb = { Date };
   vm.createContext(sb);
-  vm.runInContext(`const DAY_MS = 86400000; const GOAL = 100;\n${["activeSpans", "weightedDays", "dayBudget", "goalOf", "reserveWindow", "reserveHeld", "planBudget"].map(fn).join("")}`, sb);
+  vm.runInContext(`const DAY_MS = 86400000; const GOAL = 100;\n${["dayTurn", "dayOf", "dayStartAfter", "weekdayOf", "activeSpans", "weightedDays", "dayBudget", "goalOf", "reserveWindow", "reserveHeld", "planBudget"].map(fn).join("")}`, sb);
   return sb;
 }
 
@@ -83,8 +83,7 @@ function spendWeek(settings, reset) {
       const b = planBudget(used, ${reset}, t, g, w);
       budgets.push(b);
       used += b;
-      const d = new Date(t);
-      t = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+      t = dayStartAfter(t);
     }
     return { used, budgets };
   })()`);

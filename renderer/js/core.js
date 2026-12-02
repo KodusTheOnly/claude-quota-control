@@ -39,11 +39,38 @@ const fmtNum = (n, min = 0, max = 2) => {
   return f.format(n);
 };
 
-function dayKey(ms) {
+// The day the app counts by: the budget, the records, the plan's weekdays, the chart's columns. It turns at midnight,
+// unless the active hours (Settings > Plan) run past midnight (9 to 1): then it turns in the middle of the rest between
+// them, on a whole hour (1 to 9 turns at 05:00), so a late night still belongs to the day it began in and an early
+// morning to the day ahead. dayTurn is that hour (0 is midnight).
+function dayTurn(a = activeHours()) {
+  if (!a || !(a.end > 0 && a.end < a.start)) return 0;
+  return Math.floor((a.end + a.start) / 2);
+}
+// [year, month, date] of the day that holds ms: a time before the turn belongs to the day before
+function dayOf(ms, turn = dayTurn()) {
   const d = new Date(ms);
+  return [d.getFullYear(), d.getMonth(), d.getDate() - (d.getHours() < turn ? 1 : 0)];
+}
+function dayKey(ms, turn = dayTurn()) {
+  const d = new Date(...dayOf(ms, turn));
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
-function startOfDay(ms) {
+// When the day that holds ms began (its turn)
+function startOfDay(ms, turn = dayTurn()) {
+  return dayStartAfter(ms, 0, turn);
+}
+// When the day k days after the one that holds ms begins: k = 1 is when that day ends
+function dayStartAfter(ms, k = 1, turn = dayTurn()) {
+  const [y, m, d] = dayOf(ms, turn);
+  return new Date(y, m, d + k, turn).getTime();
+}
+// The weekday of the day that holds ms (0 is Sunday): the plan's weights go by it
+function weekdayOf(ms, turn = dayTurn()) {
+  return new Date(...dayOf(ms, turn)).getDay();
+}
+// Midnight of the calendar day, for the words that name a time on the clock ("tomorrow 08:00")
+function calendarDayStart(ms) {
   const d = new Date(ms);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 }
@@ -72,7 +99,7 @@ function shortWeekday(d) {
 }
 function fmtWhen(ms, now = Date.now()) {
   const d = new Date(ms);
-  const days = Math.round((startOfDay(ms) - startOfDay(now)) / DAY);
+  const days = Math.round((calendarDayStart(ms) - calendarDayStart(now)) / DAY);
   if (days === 0) return fmtTime(ms);
   if (days === 1) return t("when.tomorrow", { time: fmtTime(ms) });
   if (days > 1 && days < 7) return `${shortWeekday(d)} ${fmtTime(ms)}`;
@@ -149,12 +176,15 @@ function activeHours(s = state.settings) {
   if (!a || !isHour(a.start) || !isHour(a.end) || a.start === a.end) return null;
   return { start: a.start, end: a.end };
 }
-// The window's parts inside the calendar day that holds `ms`, as [from, to] times
+// The window's parts inside the day that holds `ms` (dayOf), as [from, to] times. When the day turns in the rest
+// (dayTurn), the window is one piece of its day, even across midnight (09:00 to 01:00 the next morning).
 function activeSpans(ms, a) {
-  const d = new Date(ms);
-  const h = (x) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), x).getTime();
+  const turn = dayTurn(a);
+  const [y, m, d] = dayOf(ms, turn);
+  const h = (x) => new Date(y, m, d, x).getTime();
   if (a.start < a.end) return [[h(a.start), h(a.end)]];
-  return [[h(0), h(a.end)], [h(a.start), h(24)]].filter(([x, y]) => y > x);
+  if (turn > 0) return [[h(a.start), h(24 + a.end)]];
+  return [[h(0), h(a.end)], [h(a.start), h(24)]].filter(([x, z]) => z > x);
 }
 // The pieces of time between from and to over which the plan's weight runs at a steady rate:
 // [{ from, to, wt, len }], where a piece is worth ((to - from) / len) * wt weighted days. Without active hours
@@ -165,13 +195,13 @@ function activeSpans(ms, a) {
 // day), since what it learned is by day of the week's seven, not by weekday (learn.js).
 function weightPieces(from, to, w = weights(), a = activeHours()) {
   const out = [];
+  const turn = dayTurn(a);
   let cur = from;
   while (cur < to) {
-    const d = new Date(cur);
-    const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+    const next = dayStartAfter(cur, 1, turn);
     const end = Math.min(next, to);
-    const wt = typeof w === "function" ? w(cur) : w[d.getDay()];
-    if (!a) out.push({ from: cur, to: end, wt, len: next - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() });
+    const wt = typeof w === "function" ? w(cur) : w[weekdayOf(cur, turn)];
+    if (!a) out.push({ from: cur, to: end, wt, len: next - startOfDay(cur, turn) });
     else {
       const spans = activeSpans(cur, a);
       const len = spans.reduce((s, [x, y]) => s + y - x, 0);
@@ -196,12 +226,10 @@ function weightedDays(from, to, w = weights(), a = activeHours()) {
 // A whole day is its weight; the reset day counts only from the reset time, and the last day
 // before the next reset only up to it.
 function dayShare(ms, resetsAt, w = weights()) {
-  const d = new Date(ms);
-  const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
-  return weightedDays(Math.max(startOfDay(ms), resetsAt - WEEK), Math.min(next, resetsAt), w);
+  return weightedDays(Math.max(startOfDay(ms), resetsAt - WEEK), Math.min(dayStartAfter(ms), resetsAt), w);
 }
 // A day whose plan weight is Off. Its budget is 0 by design, so it has no ratio and no day level.
-const isDayOff = (ms, w = weights()) => w[new Date(ms).getDay()] === 0;
+const isDayOff = (ms, w = weights()) => w[weekdayOf(ms)] === 0;
 // What an Off today shows as its number: the use as a share of the week, or a dash when nothing was used
 const offDayNumber = (spent) => (Math.round(spent) > 0 ? `${Math.round(spent)}%` : "–");
 // The week's last hours fall outside the active hours: from the start of today (not an Off day) to the reset
@@ -286,8 +314,7 @@ function planBudget(usedStart, resetsAt, now, g, w = weights()) {
   // No plan time left before the reset: the whole reserve left joins today too
   if (dayShare(now, resetsAt, w) <= 0) return weekEndsUnplanned(now, resetsAt, w) ? Math.max(g.goal - usedStart, 0) : plan;
   const from = Math.max(startOfDay(now), resetsAt - WEEK);
-  const d = new Date(now);
-  const to = Math.min(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime(), resetsAt);
+  const to = Math.min(dayStartAfter(now), resetsAt);
   return plan + reserveReleased(reserveLeft(usedStart, g), from, to, from, resetsAt, g, w);
 }
 // How much fits in a normal day from now until the reset
@@ -412,12 +439,10 @@ function activeHoursBetween(from, to, a = activeHours()) {
   return weightPieces(from, to, [1, 1, 1, 1, 1, 1, 1], a).reduce((s, p) => s + p.to - p.from, 0) / HOUR;
 }
 
-// Where today's working day ends: the end of the last part of the active hours today (midnight without them),
-// never past the reset
+// Where today's working day ends: the end of the last part of the active hours today (when the day ends, without
+// them), never past the reset
 function todayEnd(now, resetsAt, a = activeHours()) {
-  const d = new Date(now);
-  const midnight = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
-  const end = a ? Math.max(...activeSpans(now, a).map(([, y]) => y)) : midnight;
+  const end = a ? Math.max(...activeSpans(now, a).map(([, y]) => y)) : dayStartAfter(now, 1, dayTurn(a));
   return Math.min(end, resetsAt);
 }
 
@@ -483,9 +508,8 @@ function expectedUsed(resetsAt, now, w = weights(), g = FULL_WEEK) {
 // The plan's own share of the day at `ms` (the rise of the expected line over that day, inside the week), with no
 // carry-over: today's budget minus this is what earlier days left behind and the rolling budget moved into today.
 function planDayShare(ms, resetsAt, w = weights(), g = FULL_WEEK) {
-  const d = new Date(ms);
   const from = Math.max(startOfDay(ms), resetsAt - WEEK);
-  const to = Math.min(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime(), resetsAt);
+  const to = Math.min(dayStartAfter(ms), resetsAt);
   return Math.max(expectedUsed(resetsAt, to, w, g) - expectedUsed(resetsAt, from, w, g), 0);
 }
 

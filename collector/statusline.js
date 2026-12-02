@@ -41,8 +41,26 @@ function readWindow(win) {
   return { used: win.used_percentage, resetsAt: toMs(win.resets_at) };
 }
 
-function dayKey(ms) {
+// The day the plan counts by, same as dayTurn / dayOf / dayStartAfter / weekdayOf in renderer/js/core.js: it turns at
+// midnight, unless the active hours run past midnight (9 to 1); then in the middle of the rest between them, on a
+// whole hour (1 to 9 turns at 05:00)
+function dayTurn(a) {
+  if (!a || !(a.end > 0 && a.end < a.start)) return 0;
+  return Math.floor((a.end + a.start) / 2);
+}
+function dayOf(ms, a) {
   const d = new Date(ms);
+  return [d.getFullYear(), d.getMonth(), d.getDate() - (d.getHours() < dayTurn(a) ? 1 : 0)];
+}
+function dayStartAfter(ms, k, a) {
+  const [y, m, d] = dayOf(ms, a);
+  return new Date(y, m, d + k, dayTurn(a)).getTime();
+}
+function weekdayOf(ms, a) {
+  return new Date(...dayOf(ms, a)).getDay();
+}
+function dayKey(ms, a = null) {
+  const d = new Date(...dayOf(ms, a));
   const p = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
@@ -70,29 +88,31 @@ function sameWeek(a, b) {
 
 // Weekday weights (0 = Sunday) and active hours, set in the app. Same as weightPieces / weightedDays in
 // renderer/js/core.js: a day weighs its weight, spread over its active hours (the whole day when there are none);
-// a window that crosses midnight counts its two parts for the calendar day that holds them.
+// when the day turns in the rest (dayTurn), a window that crosses midnight is one piece of its day.
 function activeSpans(ms, a) {
-  const d = new Date(ms);
-  const h = (x) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), x).getTime();
+  const turn = dayTurn(a);
+  const [y, m, d] = dayOf(ms, a);
+  const h = (x) => new Date(y, m, d, x).getTime();
   if (a.start < a.end) return [[h(a.start), h(a.end)]];
-  return [[h(0), h(a.end)], [h(a.start), h(24)]].filter(([x, y]) => y > x);
+  if (turn > 0) return [[h(a.start), h(24 + a.end)]];
+  return [[h(0), h(a.end)], [h(a.start), h(24)]].filter(([x, z]) => z > x);
 }
 function weightedDays(from, to, w, a = null) {
   let total = 0;
   let cur = from;
   while (cur < to) {
-    const d = new Date(cur);
-    const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+    const next = dayStartAfter(cur, 1, a);
     const end = Math.min(next, to);
+    const wt = w[weekdayOf(cur, a)];
     // A whole day is its weight, also when the clock changes and it has 23 or 25 hours
-    if (!a) total += ((end - cur) / (next - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime())) * w[d.getDay()];
+    if (!a) total += ((end - cur) / (next - dayStartAfter(cur, 0, a))) * wt;
     else {
       const spans = activeSpans(cur, a);
       const len = spans.reduce((s, [x, y]) => s + y - x, 0);
       for (const [x, y] of spans) {
         const p0 = Math.max(x, cur);
         const p1 = Math.min(y, end);
-        if (p1 > p0) total += ((p1 - p0) / len) * w[d.getDay()];
+        if (p1 > p0) total += ((p1 - p0) / len) * wt;
       }
     }
     cur = end;
@@ -104,14 +124,13 @@ function weightedDays(from, to, w, a = null) {
 // today inside the week (from the reset time on the reset day, up to the next reset on the last day)
 function dayBudget(remaining, resetsAt, now, w, a = null) {
   if (!resetsAt) return remaining / 7;
-  const d = new Date(now);
-  const start = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+  const start = dayStartAfter(now, 0, a);
+  const next = dayStartAfter(now, 1, a);
   const from = Math.max(start, resetsAt - 7 * DAY_MS);
   const share = weightedDays(from, Math.min(next, resetsAt), w, a);
   const left = weightedDays(from, resetsAt, w, a);
   // The week's last hours fall outside the active hours: today (not an Off day) gets everything left
-  if (share <= 0) return left <= 0 && w[d.getDay()] !== 0 ? Math.max(remaining, 0) : 0;
+  if (share <= 0) return left <= 0 && w[weekdayOf(now, a)] !== 0 ? Math.max(remaining, 0) : 0;
   return (Math.max(remaining, 0) * share) / Math.max(left, share);
 }
 
@@ -135,10 +154,9 @@ function reserveWindow(resetsAt, g, w, a = null) {
   if (span <= 0) {
     let found = null;
     for (let cur = weekStart; cur < from; ) {
-      const d = new Date(cur);
-      const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+      const next = dayStartAfter(cur, 1, a);
       const end = Math.min(next, from);
-      if (w[d.getDay()] > 0) {
+      if (w[weekdayOf(cur, a)] > 0) {
         const spans = a ? activeSpans(cur, a) : [[cur, end]];
         for (const [x, y] of spans) if (Math.min(y, end) > Math.max(x, cur)) found = Math.max(x, cur);
       }
@@ -160,13 +178,12 @@ function reserveHeld(ms, resetsAt, g, w, a = null) {
 function planBudget(usedStart, resetsAt, now, g, w, a = null) {
   const plan = dayBudget(g.goal - g.reserve - usedStart, resetsAt, now, w, a);
   if (!resetsAt || !g.reserve) return plan;
-  const d = new Date(now);
-  const start = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+  const start = dayStartAfter(now, 0, a);
+  const next = dayStartAfter(now, 1, a);
   const from = Math.max(start, resetsAt - 7 * DAY_MS);
   const to = Math.min(next, resetsAt);
   // No plan time left before the reset: the whole reserve left joins today too
-  if (weightedDays(from, to, w, a) <= 0) return weightedDays(from, resetsAt, w, a) <= 0 && w[d.getDay()] !== 0 ? Math.max(g.goal - usedStart, 0) : plan;
+  if (weightedDays(from, to, w, a) <= 0) return weightedDays(from, resetsAt, w, a) <= 0 && w[weekdayOf(now, a)] !== 0 ? Math.max(g.goal - usedStart, 0) : plan;
   const left = Math.min(Math.max(g.goal - Math.max(usedStart, g.goal - g.reserve), 0), g.reserve);
   const held = reserveHeld(from, resetsAt, g, w, a);
   if (!(left > 0) || held <= 0) return plan;
@@ -195,7 +212,9 @@ function record(input) {
   if (!weekly) return null;
 
   const now = Date.now();
-  const today = dayKey(now);
+  const config = readJson(CONFIG_FILE) || {};
+  const active = activeOf(config);
+  const today = dayKey(now, active);
   const prev = readJson(DATA_FILE) || {};
   const continuing = sameWeek(prev.weekly, weekly);
 
@@ -210,7 +229,7 @@ function record(input) {
     dayStart = { day: today, at: now, used: weekly.used };
   } else if (!continuing) {
     const lastReset = weekly.resetsAt ? weekly.resetsAt - 7 * DAY_MS : now;
-    dayStart = { day: today, at: Math.max(lastReset, new Date(now).setHours(0, 0, 0, 0)), used: 0 };
+    dayStart = { day: today, at: Math.max(lastReset, dayStartAfter(now, 0, active)), used: 0 };
   } else if (!dayStart || dayStart.day !== today) {
     dayStart = { day: today, at: now, used: prev.weekly.used };
   }
@@ -218,7 +237,6 @@ function record(input) {
   const days = prev.days || {};
   // New week mid-day: today's spend restarts along with the limit
   const entry = (continuing && days[today]) || {};
-  const config = readJson(CONFIG_FILE) || {};
   const w = weightsOf(config);
   const spent = Math.round(((entry.spent || 0) + delta) * 100) / 100;
   // The week went down without a reset (Claude gave part of it back): the day's start moves down by as much
@@ -226,12 +244,12 @@ function record(input) {
   if (continuing && dayStart.used > weekly.used - spent + 0.5) dayStart = { ...dayStart, used: Math.max(Math.round((weekly.used - spent) * 100) / 100, 0) };
   days[today] = {
     spent,
-    budget: Math.round(planBudget(dayStart.used, weekly.resetsAt, now, goalOf(config), w, activeOf(config)) * 100) / 100,
+    budget: Math.round(planBudget(dayStart.used, weekly.resetsAt, now, goalOf(config), w, active) * 100) / 100,
     endUsed: weekly.used,
   };
 
   // Keep only the latest days
-  const cutoff = dayKey(now - KEEP_DAYS * DAY_MS);
+  const cutoff = dayKey(now - KEEP_DAYS * DAY_MS, active);
   for (const k of Object.keys(days)) if (k < cutoff) delete days[k];
 
   const recent = updateRecent(prev.recent, now, weekly, fiveHour);
@@ -261,17 +279,19 @@ function ownLine(input, data, lang) {
     const left = data.fiveHour.resetsAt ? ` (${fmtDuration(data.fiveHour.resetsAt - now)})` : "";
     parts.push(`5h ${Math.round(data.fiveHour.used)}%${left}`);
   }
-  const today = data.days[dayKey(now)];
+  const config = readJson(CONFIG_FILE);
+  const active = activeOf(config);
+  const today = data.days[dayKey(now, active)];
   parts.push(`${text.week} ${Math.round(data.weekly.used)}%`);
-  if (today) parts.push(todayText(text, today, now, weightsOf(readJson(CONFIG_FILE))));
+  if (today) parts.push(todayText(text, today, now, weightsOf(config), active));
   return parts.join(" | ");
 }
 
 // On an Off day (plan weight 0) there is no budget to print, so show the use as a share of the week
-function todayText(text, today, now, w) {
+function todayText(text, today, now, w, a = null) {
   const used = Math.round(today.spent);
   // A day that is not Off but has no budget at all (the hours after a reset past the active hours): only the use
-  if (w[new Date(now).getDay()] !== 0) return today.budget > 0 ? `${text.today} ${used}/${Math.round(today.budget)}%` : `${text.today} ${used}%`;
+  if (w[weekdayOf(now, a)] !== 0) return today.budget > 0 ? `${text.today} ${used}/${Math.round(today.budget)}%` : `${text.today} ${used}%`;
   return used > 0 ? `${text.today} ${used}% (${text.off})` : `${text.today} ${text.off}`;
 }
 

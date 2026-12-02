@@ -3,10 +3,11 @@
 
 function seriesFor(days, count) {
   const out = [];
-  const now = new Date();
+  const now = Date.now();
   for (let i = count - 1; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-    const key = dayKey(d.getTime());
+    const at = dayStartAfter(now, -i);
+    const d = new Date(...dayOf(at));
+    const key = dayKey(at);
     const e = days[key];
     out.push({ key, date: d, spent: e ? e.spent : null, budget: e && e.budget > 0 ? e.budget : null });
   }
