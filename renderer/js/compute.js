@@ -63,9 +63,11 @@ function compute(src) {
   const m = { now, today, g, usedStart, ceiling, reserveMode, budget, spent, dayOff, idle, todayRatio, leftAtDayStart, w, perDay, five, pace, days, rolled, forecast, learn, proj, drops, given };
   m.lv = computeLevels(m);
   m.head = headroom(m);
-  // While the verdict follows today's budget (usualPaceOnly), the week's color follows the verdict, so the bar,
-  // the chart and the tray agree with it. The burst at the end of the bar still shows where the usual pace leads.
-  if (usualPaceOnly(m) && !weekAtPause(w.used, hoursToReset(m))) m.lv.week = m.head.level;
+  // Early in a week with history (usualPaceOnly) the projection is only an early guess from the past weeks: the
+  // verdict follows today's budget, the week's color follows the verdict, and nothing on the screen warns of the
+  // limit from that guess (no limit chips, no broken bar, no time locked out on the chart). Today's own warnings stay.
+  m.guess = usualPaceOnly(m) && !weekAtPause(w.used, hoursToReset(m));
+  if (m.guess) m.lv.week = m.head.level;
   // The last day with room to spend: the risk is leaving it unused, not running out, so the week takes the accent
   m.endRoom = Boolean(m.head.room) && w.resetsAt - now <= DAY;
   // Today's own share of the plan; the rest of today's budget was carried over from earlier days
@@ -694,7 +696,7 @@ function paceSeries(m, cells = null, starts = [], locks = [], gaps = []) {
   let lock = null;
   let endLabel = null;
   // T, the same one the level counts (core.js weekLockout), once it leaves hours locked out
-  const lockAt = m.lv.lock && m.lv.lock.at !== null && m.lv.projection >= 1 ? m.lv.lock.at : null;
+  const lockAt = !m.guess && m.lv.lock && m.lv.lock.at !== null && m.lv.projection >= 1 ? m.lv.lock.at : null;
   if (m.w.used >= 100) {
     endLabel = { kind: "out" };
   } else if (m.lv.proj) {
@@ -756,7 +758,8 @@ function paceSeries(m, cells = null, starts = [], locks = [], gaps = []) {
   let room = null;
   if (!m.reserveMode && m.w.used < top && nowX < span) {
     const pEnd = endLabel && endLabel.kind === "reset" ? endLabel.pct : null;
-    const mid = pEnd !== null && pEnd > m.w.used && pEnd < top ? pEnd : null;
+    // Not from an early guess: what is left to spend would rest on the past weeks alone
+    const mid = !m.guess && pEnd !== null && pEnd > m.w.used && pEnd < top ? pEnd : null;
     const spend = mid !== null ? asShownPct(m.ceiling) - asShownPct(m.lv.proj.projected) : 0;
     room = { x0: nowX, x1: span, y0: m.w.used, y1: top, mid, spend: Math.max(spend, 0) };
   }

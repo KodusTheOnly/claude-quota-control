@@ -19,12 +19,14 @@ function verdictFigures(m) {
   const out = m.forecast.kind === "out";
   // On its way past the limit: the week cannot end above 100%, so it says 100% and when the limit comes, as the band's chip does
   const lock = m.lv.lock;
-  if (!out && proj && m.lv.projection >= 1 && lock && lock.at !== null) {
+  if (!out && !m.guess && proj && m.lv.projection >= 1 && lock && lock.at !== null) {
     return { pct: "100%", when: `${t("chip.goal")} ~${shortWeekday(new Date(lock.at))} ${fmtTime(lock.at)}` };
   }
+  // An early guess (m.guess) is no figure for the week yet
+  const shown = proj && !m.guess;
   return {
-    pct: out ? "100%" : proj ? `${r0(Math.min(proj.projected, 100))}%` : "–",
-    when: out ? t("forecast.out") : proj ? t("verdict.when", { dur: fmtDur(m.w.resetsAt - m.now) }) : t("forecast.early"),
+    pct: out ? "100%" : shown ? `${r0(Math.min(proj.projected, 100))}%` : "–",
+    when: out ? t("forecast.out") : shown ? t("verdict.when", { dur: fmtDur(m.w.resetsAt - m.now) }) : t("forecast.early"),
   };
 }
 
@@ -32,7 +34,7 @@ function verdictFigures(m) {
 //   on its way to the goal   ◷ goal ~Mon 20:00 · ⊘ locked 12 h · ▼ slow down ~15%
 //   under the plan           nothing: the week bar shows where the week ends and what is left over
 //   on the reserve           ◫ reserve 6% · ◷ lasts ~3h 20m
-//   warming up               "Too early to tell" (words only)
+//   warming up               "Too early to tell" (words only), also while the projection is an early guess (m.guess)
 // Then "! session first ~14:00" when the session runs out before the week, and "◫ reserve 10%" while a reserve is held.
 // The weekly reset always comes last, quiet: "↻ Tue 08:00 · 16h 13m".
 function bandChips(m) {
@@ -53,9 +55,10 @@ function stateChips(m) {
     ];
   }
   if (m.forecast.kind === "early" || !m.lv.proj) return [{ value: t("forecast.early") }];
-  const chips = [];
+  // An early guess warns of no limit: the week is too early to tell, the session and the reserve still have their say
+  const chips = m.guess ? [{ value: t("forecast.early") }] : [];
   const lock = m.lv.lock;
-  if (m.lv.projection >= 1 && lock && lock.at !== null) {
+  if (!m.guess && m.lv.projection >= 1 && lock && lock.at !== null) {
     const when = `~${shortWeekday(new Date(lock.at))} ${fmtTime(lock.at)}`;
     chips.push({ icon: "◷", word: t("chip.goal"), value: when, title: `${t("band.out", { goal: m.g.goal })} ${when}` });
     chips.push({ icon: "⊘", word: t("chip.locked"), value: lockDur(lock.hours), title: t("band.early", { dur: lockDur(lock.hours) }), warn: true });

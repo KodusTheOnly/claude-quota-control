@@ -53,6 +53,8 @@ function drawPaceChart() {
   const accent = cssVar("--crt-accent") || CHART_NOW;
   // The week's color: its level, or the accent on the last day with room to spend (the risk then is leaving it unused)
   const color = m.endRoom ? accent : cssVar(`--${["free", "moderate", "tight", "pause"][m.lv.week ?? 0]}`);
+  // An early guess from the past weeks (m.guess) is drawn neutral, and named so
+  const projColor = m.guess ? PAL.muted : color;
   const fmt = (pts) => pts.map((p) => `${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join(" ");
 
   svg.textContent = "";
@@ -159,7 +161,7 @@ function drawPaceChart() {
   for (const w of past) add("polyline", { points: fmt(w.pts), fill: "none", stroke: w.fullDay ? PAL.red : PAL.muted, opacity: w.fullDay ? ".8" : ".75", "stroke-width": 1.5, "stroke-dasharray": "5 3" });
 
   // The likely range at the reset: a faint fan from now, under every line of this week
-  if (s.band) add("polygon", { points: fmt([{ x: s.band.x0, y: s.band.y0 }, { x: s.band.x1, y: s.band.high }, { x: s.band.x1, y: s.band.low }]), fill: color, opacity: ".16" });
+  if (s.band) add("polygon", { points: fmt([{ x: s.band.x0, y: s.band.y0 }, { x: s.band.x1, y: s.band.high }, { x: s.band.x1, y: s.band.low }]), fill: projColor, opacity: ".16" });
 
   // Each day's limit, then what was used (with a faint area under it)
   const px = (pts) => pts.map((p) => ({ x: X(p.x), y: Y(p.y) }));
@@ -255,7 +257,7 @@ function drawPaceChart() {
     // While the session is at its limit the projection waits for its reset: that flat start is red dots, not a forecast
     const walk = s.wait ? s.proj.filter((p) => p.x >= s.wait.x1 - 1e-9) : s.proj;
     if (s.wait) add("line", { x1: X(s.wait.x0), x2: X(s.wait.x1), y1: Y(s.usedNow), y2: Y(s.usedNow), stroke: PAL.red, opacity: ".85", "stroke-width": 2, "stroke-dasharray": "2 5", "stroke-linecap": "round" });
-    if (walk.length > 1) add("polyline", { points: fmt(walk), fill: "none", stroke: color, "stroke-width": 2, "stroke-dasharray": "6 5" });
+    if (walk.length > 1) add("polyline", { points: fmt(walk), fill: "none", stroke: projColor, "stroke-width": 2, "stroke-dasharray": "6 5" });
   }
   // Today's pace from now: thin white dashes to where it reaches today's limit (a red dot there, then red along the
   // limit for the rest of the day) or to the end of the day. Its words are in the Today line, and on hover here.
@@ -273,7 +275,7 @@ function drawPaceChart() {
   // Where the projection ends at the reset: a dot (the number is up in the band, "at reset"), kept whole at the right edge
   if (showProj && s.end && s.end.kind === "reset") {
     const e = projPx[projPx.length - 1];
-    add("circle", { cx: Math.min(e.x, W - R - 4), cy: e.y, r: 3, fill: color });
+    add("circle", { cx: Math.min(e.x, W - R - 4), cy: e.y, r: 3, fill: projColor });
   }
   // From T to the reset: the time without Claude, thicker red dots over the 100% line
   const lockPx = s.lock ? px(s.lock) : null;
@@ -378,7 +380,7 @@ function drawPaceChart() {
   lineLabel("chart.legDayLimit", PAL.white, limLine, [dayMid, dayMid + 1, dayMid + 2, dayMid - 1], 1);
   if (showProj) {
     const end = s.proj[s.proj.length - 1].x;
-    lineLabel("chart.legProj", color, s.proj, [s.nowX + (end - s.nowX) * 0.55, s.nowX + (end - s.nowX) * 0.8, s.nowX + (end - s.nowX) * 0.3], 2);
+    lineLabel(m.guess ? "chart.legGuess" : "chart.legProj", projColor, s.proj, [s.nowX + (end - s.nowX) * 0.55, s.nowX + (end - s.nowX) * 0.8, s.nowX + (end - s.nowX) * 0.3], 2);
   }
 
   // While locked: when Claude is back, at the top of the band, right after it

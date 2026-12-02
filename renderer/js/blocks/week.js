@@ -151,7 +151,8 @@ function burstCycle(bar, wait) {
 }
 
 function paintWeekEnd(bar, m) {
-  const proj = m.lv.proj && !m.reserveMode ? m.lv.proj.projected : null;
+  // No projection on the bar from an early guess (m.guess): no end, no spare room, no broken end
+  const proj = m.lv.proj && !m.reserveMode && !m.guess ? m.lv.proj.projected : null;
   const used = clamp100(m.w.used);
   const end = proj === null ? null : Math.min(proj, WEEK_OVER_MAX);
   const level = burstLevel(end);
@@ -182,13 +183,12 @@ function paintWeekEnd(bar, m) {
   ov.textContent = over ? `+${overBy}%` : "";
   bar.dataset.burst = String(level);
   // The break says when the week hits 100% and for how long Claude stops; the number, where the pace would end and by how
-  // much it runs over. Early in a week with history both come from the usual weeks, and say so.
+  // much it runs over.
   const lock = m.lv.lock;
   const at = (ms) => `${shortWeekday(new Date(ms))} ${fmtTime(ms)}`;
-  const usual = over && usualPaceOnly(m) ? t("tip.burstUsual") : "";
-  const breakV = over && lock && lock.at !== null ? t("tip.burstV", { when: at(lock.at), dur: lockDur(lock.hours), reset: at(m.w.resetsAt) }) + usual : "";
+  const breakV = over && lock && lock.at !== null ? t("tip.burstV", { when: at(lock.at), dur: lockDur(lock.hours), reset: at(m.w.resetsAt) }) : "";
   for (const el of [bu, bk]) setTip(el, "burst", breakV, true);
-  setTip(ov, "over", over ? t("tip.overV", { pct: asShownPct(proj), over: `${overBy}%` }) + usual : "", true);
+  setTip(ov, "over", over ? t("tip.overV", { pct: asShownPct(proj), over: `${overBy}%` }) : "", true);
   burstChanged(bar, level);
   fitWeekEnd();
 }

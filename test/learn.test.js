@@ -264,6 +264,39 @@ test("early in the week, calm on today's budget while the usual pace runs out, t
   assert.equal(out.why, "why.today");
 });
 
+// The same heavy weeks, seen from the screen: chips, the tray's figures and the chart's lockout and room to spend
+function heavyScreen(now, used, usedAtDayStart) {
+  const today = key(now);
+  const src = { kind: "manual", data: { updatedAt: now, weekly: { used, resetsAt: RESET }, fiveHour: null, dayStart: { day: today, at: at(2026, 11, new Date(now).getDate(), 8), used: usedAtDayStart }, days: { ...history(4, [25, 25, 25, 25, 25, 25, 25]), [today]: { spent: used - usedAtDayStart, budget: 14, endUsed: used } } } };
+  const sb = load(now, { manual: src.data }, true);
+  sb.__src = src;
+  return plain(vm.runInContext(`(() => {
+    const m = compute(__src);
+    const s = paceSeries(m);
+    return { guess: m.guess, proj: m.lv.projection, chips: stateChips(m).map((c) => c.value), figures: verdictFigures(m), lock: s.lock, end: s.end && s.end.kind, mid: s.room ? s.room.mid : null };
+  })()`, sb));
+}
+
+test("early in the week the usual pace is only a guess: no limit chips, no limit in the tray, no lockout on the chart", () => {
+  const out = heavyScreen(at(2026, 11, 10, 20), 5, 0);
+  assert.equal(out.guess, true);
+  assert.ok(out.proj > 0, "the usual pace leads past the limit");
+  assert.deepEqual(out.chips, ["forecast.early"]);
+  assert.deepEqual(out.figures, { pct: "–", when: "forecast.early" });
+  assert.equal(out.lock, null);
+  assert.notEqual(out.end, "lock");
+  assert.equal(out.mid, null);
+});
+
+test("once the week has enough of its own, the limit chips, the tray's limit and the chart's lockout come back", () => {
+  const out = heavyScreen(at(2026, 11, 12, 14), 70, 50);
+  assert.equal(out.guess, false);
+  assert.ok(out.proj > 0);
+  assert.ok(out.chips.length >= 2 && out.chips[0] !== "forecast.early", `limit chips: ${out.chips}`);
+  assert.equal(out.figures.pct, "100%");
+  assert.ok(out.lock, "the chart shows the time locked out");
+});
+
 test("a calm week whose projection also fits keeps the plain short why", () => {
   const now = at(2026, 11, 10, 14);
   const src = { kind: "manual", data: { updatedAt: now, weekly: { used: 3, resetsAt: RESET }, fiveHour: null, dayStart: { day: "2026-11-10", at: at(2026, 11, 10, 8), used: 0 }, days: { ...history(4, [2, 10, 10, 10, 10, 10, 2]), "2026-11-10": { spent: 3, budget: 14, endUsed: 3 } } } };
