@@ -169,13 +169,16 @@ function drawPaceChart() {
   // The limits: a flat step across each day's column at where the week can go by its end, the same number as the day
   // cards. Days gone are faint and today is the strongest (the white mark of the week bar); a faint dotted riser joins
   // each day to the next. limPts is the same steps as one line, for the label and the obstacles.
+  // A step at or near the top would hide under the 100% line and the red dots of the time without Claude: it sits at
+  // least 5 px under them instead.
+  const LY = (v) => Math.max(Y(v), Y(100) + 5);
   const limPts = [];
   s.limits.forEach((d, k) => {
     const prev = s.limits[k - 1];
     const joined = prev && Math.abs(prev.x1 - d.x0) < 1e-9;
-    if (joined && Math.abs(prev.y - d.y) > 0.05) add("line", { x1: X(d.x0), x2: X(d.x0), y1: Y(prev.y), y2: Y(d.y), stroke: PAL.white, opacity: ".3", "stroke-width": 1, "stroke-dasharray": "1 3" });
+    if (joined && Math.abs(prev.y - d.y) > 0.05) add("line", { x1: X(d.x0), x2: X(d.x0), y1: LY(prev.y), y2: LY(d.y), stroke: PAL.white, opacity: ".3", "stroke-width": 1, "stroke-dasharray": "1 3" });
     const today = d.when === "today";
-    add("line", { x1: X(d.x0), x2: X(d.x1), y1: Y(d.y), y2: Y(d.y), stroke: PAL.white, opacity: d.when === "past" ? ".35" : today ? "1" : ".75", "stroke-width": today ? 2.5 : 2, ...(today ? { class: "tdlim" } : {}) });
+    add("line", { x1: X(d.x0), x2: X(d.x1), y1: LY(d.y), y2: LY(d.y), stroke: PAL.white, opacity: d.when === "past" ? ".35" : today ? "1" : ".75", "stroke-width": today ? 2.5 : 2, ...(today ? { class: "tdlim" } : {}) });
     if (!joined && limPts.length) limPts.push({ x: d.x0, y: null });
     limPts.push({ x: d.x0, y: d.y }, { x: d.x1, y: d.y });
   });
@@ -389,7 +392,7 @@ function drawPaceChart() {
 
   const obstacles = [
     ...lockSpots.map((p) => ({ pts: [{ x: p.x - p.r, y: p.y }, { x: p.x + p.r, y: p.y }], w: 14 })),
-    ...s.limits.map((d) => ({ pts: [{ x: X(d.x0), y: Y(d.y) }, { x: X(d.x1), y: Y(d.y) }], w: 14 })),
+    ...s.limits.map((d) => ({ pts: [{ x: X(d.x0), y: LY(d.y) }, { x: X(d.x1), y: LY(d.y) }], w: 14 })),
     ...(tdPx ? [{ pts: tdPx, w: 10 }] : []),
     ...(s.today && s.today.short ? [{ pts: px(s.today.short), w: 10 }] : []),
     { pts: px(s.used), w: 14 },
