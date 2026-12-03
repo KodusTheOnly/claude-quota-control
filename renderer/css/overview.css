@@ -145,7 +145,7 @@
 .band .wk, .band .blk--session { grid-column: 2; }
 .band .vl, .band .wk { display: flex; align-items: center; gap: .2rem .9rem; min-width: 0; padding: .4rem .8rem; }
 .band .wk { gap: .5rem; }
-/* A column: the face's screen with the answer and its why next to it, then the level ruler, then the readout (a row
+/* A column: the face's screen with the answer next to it, the why under them, then the level ruler, then the readout (a row
    each, with dotted leaders). fitBand() and fitChips() in verdict.js make each part give way on its own. The verdict
    takes the band's height from the week and the session (contain: size), so the readout never makes the
    band taller: its last rows go instead. */
@@ -154,8 +154,9 @@
 .band .vmain { flex: none; display: flex; align-items: center; gap: .8rem; min-width: 0; }
 .band .vtxt { flex: 1 1 auto; display: flex; flex-direction: column; align-items: flex-start; gap: .3rem; min-width: 0; container-type: inline-size; container-name: verdict; }
 .band .vtop { display: flex; align-items: center; justify-content: flex-start; gap: .2rem .9rem; min-width: 0; max-width: 100%; }
-/* The why: two lines at most, whole or hidden (fitBand) */
-.band .vwhy { margin: 0; max-height: calc(2 * 1.35em); overflow: hidden; font: 400 var(--fs-xs)/1.35 var(--mono); color: var(--sm); }
+/* The why, what to do now: a row of its own under the face, two lines at most, whole or hidden (fitBand) */
+.band .vwhy { flex: none; margin: 0; max-height: calc(2 * 1.35em); overflow: hidden; font: 500 var(--fs-sm)/1.35 var(--mono); color: var(--st); }
+.band .vl.stack .vwhy { text-align: center; }
 /* A narrow verdict: first a smaller face keeps the answer next to it (faceFit shrinks the face's text to fit) */
 .band .vl.small .vface { width: 6rem; min-height: 3.4rem; }
 .band .vl.small :is(.fc, .fcg) { font-size: var(--fs-3xl); }
