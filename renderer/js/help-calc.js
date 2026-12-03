@@ -77,7 +77,7 @@ function renderHelpCalc() {
   levelScale(ladder, t("calc.col.sessionPace"), SESSION_LOCK_CUTS, sEnd * LOCK_RULER_PAST, (n) => t("dur.lockMin", { n }), -sEnd * LOCK_RULER_FREE);
   ladder.appendChild(node("p", "edge", t("calc.edge", { ratio: fmtRatio(RATIO_CUTS[0]), pct: fmtPct(SESSION_CUTS[0]) })));
   ladder.appendChild(node("p", "edge", t("calc.sessionNote", { min: SESSION_PACE_AFTER, pause: SESSION_PAUSE_AT, pauseMin: SESSION_PAUSE_MIN })));
-  ladder.appendChild(node("p", "edge", t("calc.lockNote", { ...lockCutoffs(), lock: goalSettings().goal })));
+  ladder.appendChild(node("p", "edge", t("calc.lockNote", { ...lockCutoffs(), lock: goalSettings().goal, last: LAST_DAY_HOURS })));
   body.appendChild(ladder);
 
   // What a plan day weighs, from the weights the plan really uses: Off 0, Light 0.5, Normal 1, Heavy 2

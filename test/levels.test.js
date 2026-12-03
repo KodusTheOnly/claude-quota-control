@@ -66,12 +66,42 @@ test("the week is rated on the hours locked out before the reset", () => {
 });
 
 test("hours locked out are rated as shown: 4.6 h is 5 h (Moderate), 5.6 h is 6 h (Tight), 24.6 h is 25 h (Pause)", () => {
-  for (const [hours, level] of [[0.3, 0], [4.6, 1], [5, 1], [5.6, 2], [24, 2], [24.6, 3], [49, 3]]) {
+  // No active hours here, so the week counts only the hours before the last day (the last 24 h): 24.6 h counts 0.6 h,
+  // shown as 1 h (Moderate), and 49 h counts 25 h (Pause). The projection keeps the real hours.
+  for (const [hours, level, week] of [[0.3, 0, 0], [4.6, 1, 0], [5, 1, 0], [5.6, 2, 0], [24, 2, 0], [24.6, 3, 1], [49, 3, 3]]) {
     const m = run(reading({ used: usedFor(hours) }));
     assert.ok(Math.abs(m.lv.lock.hours - hours) < 1e-6, `${hours} h: ${m.lv.lock.hours}`);
     assert.equal(m.lv.projection, level, `${hours} h`);
-    assert.equal(m.lv.week, level, `${hours} h, week`);
+    assert.equal(m.lv.week, week, `${hours} h, week`);
   }
+});
+
+test("without active hours, the last day is the day to spend: only the hours before it count", () => {
+  const m = run(reading({ used: 40 })); // 18 h locked out, all of them on the last day
+  assert.equal(m.lv.lastDay, true);
+  assert.equal(m.lv.rated, 0);
+  assert.equal(m.lv.projection, 2, "the forecast keeps the real hours");
+  assert.equal(m.lv.week, 0);
+  assert.equal(m.lv.slow, null, "nothing to slow down for");
+  const sun = run(reading({ used: 45 })); // 34.7 h locked out, 10.7 h of them before the last day
+  assert.equal(sun.lv.lastDay, false);
+  assert.ok(Math.abs(sun.lv.rated - (lockedHours(45) - 24)) < 1e-6);
+  assert.equal(sun.lv.week, 2);
+});
+
+test("with active hours, running out on the last day reads one level lighter", () => {
+  const active = (used) => vm.runInContext(`compute(${JSON.stringify(reading({ used }).src)})`, load(reading({ used }).now, { activeHours: { start: 9, end: 1 } }));
+  const m = active(42); // out Tue 15:22, 9.6 active hours before the reset: Tight, eased to Moderate
+  assert.equal(m.lv.lastDay, true);
+  assert.equal(m.lv.projection, 2);
+  assert.equal(m.lv.week, 1);
+  assert.equal(m.lv.slow, 14, "still Moderate, so it still says how much to slow down");
+  const easy = active(40); // 4.5 active hours on the last day: Moderate, eased to Free
+  assert.equal(easy.lv.week, 0);
+  assert.equal(easy.lv.slow, null);
+  const early = active(45); // out Tue 00:33, before the last day: as before
+  assert.equal(early.lv.lastDay, false);
+  assert.equal(early.lv.week, 2);
 });
 
 test("the week's math shows hours above 48 in days", () => {
@@ -96,14 +126,14 @@ test("with Room today, the Free answer says how much more today has than its sha
 });
 
 test("the answer never follows the projection: a week heading past the limit with today on budget reads Free", () => {
-  const m = run(reading({ used: 40 })); // projects 112%, 18 h locked out; today 5 of a budget over 10
-  assert.equal(m.lv.projection, 2);
+  const m = run(reading({ used: 45 })); // projects 126%, 34.7 h locked out (10.7 h before the last day); today on budget
+  assert.equal(m.lv.projection, 3);
   assert.equal(m.lv.week, 2, "the week bar still says where the week is heading");
   assert.equal(m.lv.today, 0);
   assert.equal(m.head.level, 0);
   assert.ok(!m.head.reason.includes("leftAtReset"), "no forecast in a Free answer whose week runs out");
-  // 1 - (100 - 40) / (112 - 40) = 0.1667, rounded up to 17%
-  assert.equal(m.lv.slow, 17);
+  // 1 - (100 - 45) / (126 - 45) = 0.321, rounded up to 33%
+  assert.equal(m.lv.slow, 33);
 });
 
 test("the answer follows today's budget: over it, the level rises with how far over", () => {
@@ -167,8 +197,9 @@ test("the week level follows the hours locked out, not used / expected", () => {
   assert.equal(m.lv.week, 0);
   assert.equal(m.lv.week, m.lv.projection);
   assert.equal(run(reading({ used: 30 })).lv.week, 0); // projects 84%, never reaches 100%
-  assert.equal(run(reading({ used: 36 })).lv.week, 1);
-  assert.equal(run(reading({ used: 40 })).lv.week, 2);
+  assert.equal(run(reading({ used: 36 })).lv.week, 0, "1.3 h, on the last day");
+  assert.equal(run(reading({ used: 42 })).lv.week, 1, "25 h: 1 h before the last day");
+  assert.equal(run(reading({ used: 45 })).lv.week, 2, "34.7 h: 10.7 h before the last day");
 });
 
 test("before there is a projection, the week uses used / the plan by the end of today", () => {
@@ -208,7 +239,10 @@ test("with a projection, the week's math shows when it hits 100%, the hours lock
   assert.equal(m.math.week.find(([k]) => k === "math.hitsLock")[1], "math.notBeforeReset");
   assert.equal(m.math.week.find(([k]) => k === "math.hoursLocked")[1], 'dur.lockHours {"n":0}');
   assert.equal(m.math.week.find(([k]) => k === "math.slowNeeded")[1], "–");
-  assert.equal(run(reading({ used: 40 })).math.week.find(([k]) => k === "math.slowNeeded")[1], "~17%");
+  assert.equal(run(reading({ used: 45 })).math.week.find(([k]) => k === "math.slowNeeded")[1], "~33%");
+  // Without active hours the hours that count, before the last day, get a row of their own
+  assert.equal(run(reading({ used: 45 })).math.week.find(([k]) => k === "math.hoursCounted")[1], 'dur.lockHours {"n":11}');
+  assert.equal(run(reading({ used: 40 })).math.week.find(([k]) => k === "math.hoursCounted")[1], 'dur.lockHours {"n":0}');
   assert.ok(m.math.week.some(([k]) => k === "math.cutoffsProjection"));
   assert.ok(!m.math.week.some(([k]) => k === "math.cutoffsRatio"));
   assert.ok(m.math.today.some(([k]) => k === "math.cutoffsRatio"), "Today keeps the ratio scale");

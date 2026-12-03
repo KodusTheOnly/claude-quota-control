@@ -193,14 +193,24 @@ function computeLevels(m) {
   // The same pace as the projection and the dashed line: when it reaches LOCK_AT and how long before the reset
   const lock = proj ? weekLockout(m.w.used, proj.rate, proj.from ?? m.now, m.w.resetsAt, proj.w, m.g.goal) : null;
   const lockLevel = lock ? levelFromLockout(lock.hours) : null;
+  // The limit runs out on the last day before the reset (core.js LAST_DAY_HOURS), the day to spend. A week already at
+  // its limit is a fact, not a forecast, so it never counts as one.
+  const lastDay = Boolean(lock) && m.w.used < 100 && isLastDayLock(lock.at, m.w.resetsAt);
+  // The week's level counts the hours locked out as core.js rates them: with active hours all of them, one step lighter
+  // on the last day; without them only the hours before the last day. The projection keeps the real hours, so the
+  // forecast still shows when the week runs out and for how long.
+  const active = Boolean(activeHours());
+  const rated = lock ? (m.w.used >= 100 ? lock.hours : ratedLockHours(lock, m.w.resetsAt)) : null;
+  const ease = lastDay && active;
+  const ratedLevel = lock ? easeLastDay(levelFromLockout(rated), ease) : null;
   const lv = {
     session: m.five ? sessionLevel(m.five.used, m.now, m.five.resetsAt) : null,
-    week: weekLevel(m.w.used, lock ? lock.hours : null, weekRatio, hoursToReset(m)), // the hours locked out, see core.js
+    week: weekLevel(m.w.used, rated, weekRatio, hoursToReset(m), ease), // the hours locked out, see core.js
     today: m.dayOff || m.reserveMode ? null : m.budget > 0 || m.spent > 0 ? levelFromRatio(m.todayRatio) : null,
     projection: m.w.used >= 100 ? 3 : lockLevel,
   };
-  // How much to slow down: only once the hours locked out reach Moderate
-  const slow = lockLevel >= 1 ? slowDownPct(m.w.used, proj.projected, m.g.goal) : null;
+  // How much to slow down: only once the hours that count reach Moderate
+  const slow = ratedLevel >= 1 ? slowDownPct(m.w.used, proj.projected, m.g.goal) : null;
   // The pace the plan asks for (to end at the ceiling at the reset) and the pace so far, both in % per weighted day
   const need = proj && proj.left > 0.05 ? Math.max(m.ceiling - m.w.used, 0) / proj.left : null;
   const doing = proj ? proj.rate : null;
@@ -208,7 +218,7 @@ function computeLevels(m) {
   // ROOM_GAP points). The week bar and the chart show it; the verdict has its own room, today's (todayRoom).
   const weekRoom = !m.reserveMode && lockLevel === 0 && m.w.used < 100 && m.forecast.kind !== "early"
     && asShownPct(proj.projected) < asShownPct(m.ceiling) - ROOM_GAP;
-  return { ...lv, expected, weekRatio, proj, projRatio, lock, slow, need, doing, weekRoom };
+  return { ...lv, expected, weekRatio, proj, projRatio, lock, lastDay, active, rated, slow, need, doing, weekRoom };
 }
 
 // Room to spend today, a fact: earlier days left part of their share unused and it came into today, so today's budget
@@ -321,6 +331,10 @@ function mathRows(m) {
     ? [
         ["math.hitsLock", L.lock.at === null ? t("math.notBeforeReset") : fmtWhen(L.lock.at, m.now)],
         ["math.hoursLocked", lockDur(L.lock.hours)],
+        // The last day before the reset weighs less (core.js LAST_DAY_HOURS): one level lighter with active hours,
+        // and without them only the hours before it count
+        ...(L.lastDay && L.active ? [["math.lastDay", t("math.lastDayEase")]] : []),
+        ...(!L.active && L.lock.at !== null && m.w.used < 100 ? [["math.hoursCounted", lockDur(L.rated)]] : []),
         ["math.slowNeeded", L.slow === null ? "–" : `~${L.slow}%`],
       ]
     : [];

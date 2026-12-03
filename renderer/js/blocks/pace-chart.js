@@ -279,7 +279,8 @@ function drawPaceChart() {
   }
   // From T to the reset: the time without Claude, thicker red dots over the 100% line
   const lockPx = s.lock ? px(s.lock) : null;
-  if (lockPx) add("polyline", { points: fmt(s.lock), fill: "none", stroke: PAL.red, "stroke-width": 4, "stroke-dasharray": "1 6", "stroke-linecap": "round" });
+  // Out of the week on its last day is no alarm (m.lv.lastDay): the line takes the week's color
+  if (lockPx) add("polyline", { points: fmt(s.lock), fill: "none", stroke: m.lv.lastDay ? projColor : PAL.red, "stroke-width": 4, "stroke-dasharray": "1 6", "stroke-linecap": "round" });
 
   // What there is to spend: a bracket at the reset, opening to the left
   if (spend) {

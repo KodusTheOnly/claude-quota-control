@@ -16,7 +16,7 @@ function loadCore() {
   vm.createContext(sandbox);
   const code = fs.readFileSync(path.join(__dirname, "..", "renderer", "js", "core.js"), "utf8");
   // const/let declarations stay private to the script; expose the functions under test
-  vm.runInContext(`${code}\nthis.exports = { weightedDays, dayBudget, perNormalDay, nextReset, upsertSession, projectWeek, levelFromRatio, levelFromSession, sessionLevel, sessionLockout, levelFromLockout, lockShown, weekLockout, paceReaches, slowDownPct, weekLevel, sameReading, expectedUsed, isOverBudget, isDayOff, offDayNumber };`, sandbox);
+  vm.runInContext(`${code}\nthis.exports = { weightedDays, dayBudget, perNormalDay, nextReset, upsertSession, projectWeek, levelFromRatio, levelFromSession, sessionLevel, sessionLockout, levelFromLockout, lockShown, weekLockout, paceReaches, slowDownPct, weekLevel, isLastDayLock, ratedLockHours, sameReading, expectedUsed, isOverBudget, isDayOff, offDayNumber };`, sandbox);
   return sandbox.exports;
 }
 
@@ -293,6 +293,34 @@ test("the 95% rule stops 5 h before the reset: then the hours locked out decide"
   assert.equal(core.weekLevel(96, 0, 1.0, 5), 0, "5 h left and no lockout: Free");
   assert.equal(core.weekLevel(96, 0, 1.0, 0.2), 0, "10 minutes left: Free");
   assert.equal(core.weekLevel(99, 3, 1.0, 4), 1, "a lockout under 5 h is Moderate");
+});
+
+test("out on the last day: the week reads one level lighter", () => {
+  const reset = day(2026, 12, 8, 8);
+  const HOUR_MS = 3600000;
+  assert.equal(core.isLastDayLock(reset - 21 * HOUR_MS, reset), true, "21 h before the reset");
+  assert.equal(core.isLastDayLock(reset - 24 * HOUR_MS, reset), true, "exactly 24 h stays the last day");
+  assert.equal(core.isLastDayLock(reset - 25 * HOUR_MS, reset), false, "25 h before: not the last day");
+  assert.equal(core.isLastDayLock(null, reset), false, "no T");
+  assert.equal(core.weekLevel(60, 3, 1.0, 10, true), 0, "up to 5 h locked out: Free");
+  assert.equal(core.weekLevel(60, 5, 1.0, 10, true), 0, "exactly 5 h: Free");
+  assert.equal(core.weekLevel(60, 11, 1.0, 21, true), 1, "11 h locked out: Moderate, not Tight");
+  assert.equal(core.weekLevel(60, 0, 1.0, 21, true), 0, "no lockout stays Free");
+  assert.equal(core.weekLevel(60, 11, 1.0, 30, false), 2, "earlier than the last day: as before");
+  assert.equal(core.weekLevel(96, 3, 1.0, 10, true), 3, "95% with more than 5 h left is still Pause");
+});
+
+test("the hours that count: with active hours all of them, without them only the ones before the last day", () => {
+  const reset = day(2026, 12, 8, 8);
+  const HOUR_MS = 3600000;
+  const lock = (h, hours = h) => ({ at: reset - h * HOUR_MS, hours });
+  const ACTIVE = { start: 9, end: 1 };
+  assert.equal(core.ratedLockHours(lock(21, 11), reset, ACTIVE), 11, "active hours: the real hours locked out");
+  assert.equal(core.ratedLockHours(lock(21), reset, null), 0, "no active hours, on the last day: free");
+  assert.equal(core.ratedLockHours(lock(24), reset, null), 0, "exactly 24 h before the reset: still the last day");
+  assert.equal(core.ratedLockHours(lock(34), reset, null), 10, "Sunday 22:00: 10 h before the last day");
+  assert.equal(core.ratedLockHours({ at: null, hours: 0 }, reset, null), 0, "no T");
+  assert.equal(core.ratedLockHours(null, reset, null), 0, "no projection");
 });
 
 test("slow ~N%: how much the pace of the days left has to drop to end at 100%", () => {

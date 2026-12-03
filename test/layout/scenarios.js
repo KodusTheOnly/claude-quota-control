@@ -16,8 +16,9 @@ const TODAY = new Date(2026, 9, 28).getTime();
 
 // The week started Monday 15:00, so 2.125 plan days have passed and 4.875 are left. The level counts the hours the
 // pace so far would leave without Claude before the reset (it reaches 100% at T, hours = reset - T): 0 h Free, up to
-// 5 h Moderate, up to 24 h Tight, above that Pause. The base week is at 31%: T is about 3 h before the reset (Moderate).
-// The verdict reads today instead: today's use over today's budget (0.7 Moderate, 1.0 Tight, 1.4 Pause), and 95% used
+// 5 h Moderate, up to 24 h Tight, above that Pause. With no active hours (as here) the last 24 h before the reset are the
+// day to spend and only the hours before them count. The base week is at 31%: T is about 3 h before the reset, on the
+// last day, so the week reads Free. The verdict reads today instead: today's use over today's budget (0.7 Moderate, 1.0 Tight, 1.4 Pause), and 95% used
 // is Pause. Each level scenario is built so both read the same level.
 // LEVEL_OF says which level each level scenario must read; the layout run checks it on the page.
 function base() {
@@ -58,8 +59,15 @@ function base() {
 }
 
 const SCENARIOS = {
-  // 31% used: the pace reaches 100% about 3 h before the reset
-  moderate: (s) => s,
+  // 36% used, 12 of it today (under its budget of 14, Moderate): the pace reaches 100% about 27 h before the reset,
+  // 3 h before the last day
+  moderate: (s) => {
+    s.manual.weekly.used = 36;
+    s.manual.dayStart.used = 24;
+    s.manual.days[key(TODAY - DAY)] = { spent: 16, budget: 13.9, endUsed: 24 };
+    s.manual.days[key(TODAY)] = { spent: 12, budget: 14, endUsed: 36 };
+    return s;
+  },
   // 5% used, all of it today: the pace never reaches 100% before the reset, and the two quiet days before left their share
   // to today (17.8%, 1.24 times its own 14.3%), so the verdict has Room
   free: (s) => {
@@ -71,13 +79,14 @@ const SCENARIOS = {
     s.manual.fiveHour.used = 22;
     return s;
   },
-  // 33% used, and today went past its budget (Tight): the pace reaches 100% about 13 h before the reset
+  // 39% used, and today went past its budget (Tight): the pace reaches 100% about 36 h before the reset, 12 h before
+  // the last day
   tight: (s) => {
-    s.manual.weekly.used = 33;
-    s.manual.dayStart.used = 15;
-    s.manual.days[key(TODAY - DAY)] = { spent: 9, budget: 13.9, endUsed: 15 };
+    s.manual.weekly.used = 39;
+    s.manual.dayStart.used = 21;
+    s.manual.days[key(TODAY - DAY)] = { spent: 15, budget: 13.9, endUsed: 21 };
     s.manual.days[key(TODAY - 2 * DAY)] = { spent: 6, budget: 14.3, endUsed: 6 };
-    s.manual.days[key(TODAY)] = { spent: 18, budget: 15.7, endUsed: 33 };
+    s.manual.days[key(TODAY)] = { spent: 18, budget: 15.7, endUsed: 39 };
     s.manual.fiveHour.used = 81;
     return s;
   },
@@ -176,6 +185,14 @@ const SCENARIOS = {
   // Active hours from 09:00 to 01:00: the chart shades the nights and the plan stands still in them
   active: (s) => {
     s.activeHours = { start: 9, end: 1 };
+    return s;
+  },
+  // Active hours, and the pace runs out on the last day (Sunday 21:56, about 9 active hours before the reset): Tight eased
+  // to Moderate, the week bar ends calm at 100% with "last day" under it
+  outlastday: (s) => {
+    s.activeHours = { start: 9, end: 1 };
+    s.manual.weekly.used = 34;
+    s.manual.days[key(TODAY)] = { spent: 15, budget: 14, endUsed: 34 };
     return s;
   },
   // Not signed in to Claude: the header offers to connect. Active hours are on, so Settings shows its longest form.

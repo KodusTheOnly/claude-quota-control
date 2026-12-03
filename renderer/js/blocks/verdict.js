@@ -52,7 +52,7 @@ function stateChips(m) {
   const lock = m.lv.lock;
   if (!m.guess && m.lv.projection >= 1 && lock && lock.at !== null) {
     const day = shortWeekday(new Date(lock.at));
-    chips.push({ icon: "~", word: t("chip.runsOut"), value: day, title: t("band.runsOut", { when: `${day} ${fmtTime(lock.at)}` }), est: true });
+    chips.push({ icon: "~", word: t("chip.runsOut"), value: day, title: t("band.runsOut", { when: `${day} ${fmtTime(lock.at)}` }) + (m.lv.lastDay ? `\n${t(m.lv.active ? "tip.lastDay" : "tip.lastDayFree")}` : ""), est: true });
   }
   // "Session first" only for the session: when the week comes first, the forecast chip already says it
   const first = limitsFirst(m);

@@ -155,7 +155,11 @@ function paintWeekEnd(bar, m) {
   const proj = m.lv.proj && !m.reserveMode && !m.guess ? m.lv.proj.projected : null;
   const used = clamp100(m.w.used);
   const end = proj === null ? null : Math.min(proj, WEEK_OVER_MAX);
-  const level = burstLevel(end);
+  // Running out on the last day (m.lv.lastDay) is no break: the bar ends at 100% with its dot, and under it the same
+  // forecast in the week's color, with no burst and no sparks
+  const calm = Boolean(m.lv.lastDay);
+  const pastLimit = burstLevel(end) > 0;
+  const level = calm ? 0 : burstLevel(end);
   const over = level > 0;
   bar.parentElement.style.setProperty("--bw", over ? `calc(100% - ${BURST_ROOM})` : "100%");
   bar.style.setProperty("--pj-l", `${used}%`);
@@ -178,19 +182,25 @@ function paintWeekEnd(bar, m) {
   const bu = $("wBurst");
   const bk = $("wBreak");
   const ov = $("wOver"); // under the broken end, how far past the limit the pace leads: "+34%"
-  for (const el of [bu, bk, ov]) el.classList.toggle("hidden", !over);
-  const overBy = over ? Math.max(asShownPct(proj) - 100, 1) : 0;
+  for (const el of [bu, bk]) el.classList.toggle("hidden", !over);
+  ov.classList.toggle("hidden", !pastLimit);
+  const overBy = pastLimit ? Math.max(asShownPct(proj) - 100, 1) : 0;
   bar.dataset.burst = String(level);
   // The break says when the week hits 100% and for how long Claude stops; the number, where the pace would end and by how
   // much it runs over. Under the break the forecast says it too, marked as one (~): "~ limit Sat 20:24 · locked 28 h · +20%".
   // The verdict says only what to do now, so this is the one place the screen says when the week runs out.
   const lock = m.lv.lock;
   const at = (ms) => `${shortWeekday(new Date(ms))} ${fmtTime(ms)}`;
-  const when = over && lock && lock.at !== null ? [`${t("chip.goal")} ${at(lock.at)}`, `${t("chip.locked")} ${lockDur(lock.hours)}`] : [];
-  ov.textContent = over ? `~ ${[...when, `+${overBy}%`].join(" · ")}` : "";
+  // When the color counts other hours than the real ones (core.js LAST_DAY_HOURS), the line says so: "last day", or
+  // without active hours "10 h before the last day"
+  const counted = !lock || lock.at === null ? [] : calm ? [t("chip.lastDay")] : !m.lv.active && m.lv.rated !== lock.hours ? [t("chip.beforeLast", { dur: lockDur(m.lv.rated) })] : [];
+  const when = pastLimit && lock && lock.at !== null ? [`${t("chip.goal")} ${at(lock.at)}`, `${t("chip.locked")} ${lockDur(lock.hours)}`, ...counted] : [];
+  ov.textContent = pastLimit ? `~ ${[...when, `+${overBy}%`].join(" · ")}` : "";
   const breakV = over && lock && lock.at !== null ? t("tip.burstV", { when: at(lock.at), dur: lockDur(lock.hours), reset: at(m.w.resetsAt) }) : "";
   for (const el of [bu, bk]) setTip(el, "burst", breakV, true);
-  setTip(ov, "over", over ? t("tip.overV", { pct: asShownPct(proj), over: `${overBy}%` }) : "", true);
+  const overV = pastLimit ? t("tip.overV", { pct: asShownPct(proj), over: `${overBy}%` }) : "";
+  const lastDayTip = m.lv.active ? t("tip.lastDay") : t("tip.lastDayFree");
+  setTip(ov, "over", overV && (calm || counted.length) ? `${overV}\n${lastDayTip}` : overV, !calm);
   burstChanged(bar, level);
   fitWeekEnd();
 }

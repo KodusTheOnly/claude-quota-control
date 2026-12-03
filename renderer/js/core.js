@@ -446,6 +446,21 @@ function levelFromLockout(hours) {
   if (hours === null || hours === undefined || !Number.isFinite(hours)) return null;
   return levelByCuts(lockShown(hours).hours, LOCK_CUTS);
 }
+// The last day before the reset (its last LAST_DAY_HOURS) is the day to spend: what is left would be lost at the reset
+// anyway. Running out in it weighs less:
+//   with active hours  the level eases one step (easeLastDay): up to 5 h Free, up to 24 h Moderate
+//   without them       the last day is free: only the hours before it count (ratedLockHours), since nothing says which
+//                      of its hours would have been used
+const LAST_DAY_HOURS = 24;
+const isLastDayLock = (at, resetsAt) => at !== null && at !== undefined && Number.isFinite(resetsAt) && resetsAt - at <= LAST_DAY_HOURS * HOUR;
+const easeLastDay = (level, lastDay) => (lastDay && level > 0 ? level - 1 : level);
+// The hours locked out that the week's level counts: with active hours all of them (lock.hours), without them only
+// the ones before the last day
+function ratedLockHours(lock, resetsAt, a = activeHours()) {
+  if (!lock || lock.at === null) return 0;
+  if (a) return lock.hours;
+  return Math.max(resetsAt - LAST_DAY_HOURS * HOUR - lock.at, 0) / HOUR;
+}
 // When the pace reaches LOCK_AT (at, or null) and the hours from then to the reset (0 without a T)
 // The hours locked out are the active hours between the limit and the reset: a night outside them is not time
 // without Claude, since it would not be used anyway. Without active hours every hour counts.
@@ -508,10 +523,10 @@ const weekAtPause = (used, hoursLeft = Infinity) => asShownPct(used) >= WEEK_PAU
 // The week's level: the hours locked out once there is a projection, and before that (the first
 // MIN_WEIGHTED_DAYS) used / expected on the ratio scale. A week at WEEK_PAUSE_AT or more is Pause either way (see weekAtPause).
 // lockHours: the hours locked out (0 when the pace never reaches LOCK_AT), or null while there is no projection.
-// weekRatio: used / expected, or null. hoursLeft: hours to the reset.
-function weekLevel(used, lockHours, weekRatio, hoursLeft) {
+// weekRatio: used / expected, or null. hoursLeft: hours to the reset. lastDay: the limit runs out on the last day (isLastDayLock).
+function weekLevel(used, lockHours, weekRatio, hoursLeft, lastDay = false) {
   if (weekAtPause(used, hoursLeft)) return 3;
-  if (lockHours !== null && lockHours !== undefined) return levelFromLockout(lockHours);
+  if (lockHours !== null && lockHours !== undefined) return easeLastDay(levelFromLockout(lockHours), lastDay);
   return levelFromRatio(weekRatio);
 }
 
