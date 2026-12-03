@@ -307,12 +307,12 @@ test("a calm week whose projection also fits keeps the plain short why", () => {
   assert.notEqual(out.why, "why.today");
 });
 
-test("compute: early in the week, over today's budget, the verdict follows today and stops at Tight", () => {
+test("compute: early in the week, far over today's budget, the verdict reads Pause and the guessed week stops at Tight", () => {
   const out = heavyStart(25);
   assert.equal(out.today, 3);
-  assert.equal(out.head, 2);
+  assert.equal(out.head, 3);
   assert.equal(out.reason, "reason.todayOver");
-  assert.equal(out.week, 2, "the week bar takes the verdict's level");
+  assert.equal(out.week, 2, "the week bar takes the verdict's level, Tight at most from a guess");
 });
 
 test("the budget does not move when the app learns: only the projection does", () => {

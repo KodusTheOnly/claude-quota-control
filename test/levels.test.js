@@ -71,7 +71,6 @@ test("hours locked out are rated as shown: 4.6 h is 5 h (Moderate), 5.6 h is 6 h
     assert.ok(Math.abs(m.lv.lock.hours - hours) < 1e-6, `${hours} h: ${m.lv.lock.hours}`);
     assert.equal(m.lv.projection, level, `${hours} h`);
     assert.equal(m.lv.week, level, `${hours} h, week`);
-    assert.equal(m.head.level, level, `${hours} h, verdict`);
   }
 });
 
@@ -90,14 +89,39 @@ test("a Free answer says how much would be left at the reset, as a plain fact", 
   assert.ok(m.head.reason.includes('reason.free.leftAtReset {"pct":"30%"}'), m.head.reason);
 });
 
-test("from Moderate up the answer says when the week reaches 100% and how early, and how much to slow down", () => {
-  const m = run(reading({ used: 40 })); // projects 112%, 18 h locked out
-  assert.equal(m.head.level, 2);
-  assert.ok(!m.head.reason.includes("leftAtReset"));
-  assert.ok(m.head.reason.includes("reason.weekLocked"), m.head.reason);
-  assert.ok(m.head.reason.includes('"dur":"dur.lockHours {\\"n\\":18}"'), m.head.reason);
+test("the answer never follows the projection: a week heading past the limit with today on budget reads Free", () => {
+  const m = run(reading({ used: 40 })); // projects 112%, 18 h locked out; today 5 of a budget over 10
+  assert.equal(m.lv.projection, 2);
+  assert.equal(m.lv.week, 2, "the week bar still says where the week is heading");
+  assert.equal(m.lv.today, 0);
+  assert.equal(m.head.level, 0);
+  assert.ok(!m.head.reason.includes("leftAtReset"), "no forecast in a Free answer whose week runs out");
   // 1 - (100 - 40) / (112 - 40) = 0.1667, rounded up to 17%
   assert.equal(m.lv.slow, 17);
+});
+
+test("the answer follows today's budget: over it, the level rises with how far over", () => {
+  const over = (spent) => {
+    const r = reading({ used: 40 });
+    r.src.data.dayStart.used = 40 - spent;
+    r.src.data.days["2026-10-30"] = { spent, budget: 10, endUsed: 40 };
+    return run(r);
+  };
+  for (const spent of [1, 18, 30]) {
+    const x = over(spent);
+    assert.equal(x.head.level, x.lv.today, `spent ${spent}`);
+  }
+  assert.equal(over(1).head.level, 0);
+  assert.equal(over(30).head.level, 3, "far over today's budget reads Pause");
+  assert.ok(over(30).head.reason.includes("reason.todayOver"));
+});
+
+test("a session at its limit reads Pause until it resets", () => {
+  const r = reading({ used: 15, session: 100 });
+  const m = run(r);
+  assert.equal(m.head.level, 3);
+  assert.ok(m.head.reason.includes("reason.sessionLocked"), m.head.reason);
+  assert.equal(m.head.until, r.src.data.fiveHour.resetsAt);
 });
 
 test("with no projection there is no T, no hours and no slow down", () => {
@@ -191,7 +215,7 @@ test("the math rows show the hours cutoffs", () => {
   assert.equal(row[1], 'math.cutoffsProjectionValue {"a":"dur.lockHours {\\"n\\":0}","b":"dur.lockHours {\\"n\\":5}","c":"dur.lockHours {\\"n\\":24}"}');
 });
 
-test("the answer follows the projection, not the session", () => {
+test("a heavy session that is not at its limit does not change the answer", () => {
   const m = run(reading({ used: 15, session: 95 }));
   assert.equal(m.lv.session, 3);
   assert.equal(m.head.level, 0);
@@ -263,7 +287,7 @@ test("an Off today does not touch the session, week or projection levels, and co
   assert.equal(m.w.used, 46);
   assert.ok(m.lv.week !== null);
   assert.ok(m.lv.proj, "the projection still counts the use");
-  assert.equal(m.head.level, m.lv.projection);
+  assert.equal(m.head.level, 0, "an Off day has nothing to rate today");
   // The same use on a normal Saturday is rated against a real budget
   const normal = offToday({ spent: 6, weights: [1, 1, 1, 1, 1, 1, 1] });
   assert.equal(normal.dayOff, false);

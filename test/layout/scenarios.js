@@ -17,6 +17,8 @@ const TODAY = new Date(2026, 9, 28).getTime();
 // The week started Monday 15:00, so 2.125 plan days have passed and 4.875 are left. The level counts the hours the
 // pace so far would leave without Claude before the reset (it reaches 100% at T, hours = reset - T): 0 h Free, up to
 // 5 h Moderate, up to 24 h Tight, above that Pause. The base week is at 31%: T is about 3 h before the reset (Moderate).
+// The verdict reads today instead: today's use over today's budget (0.7 Moderate, 1.0 Tight, 1.4 Pause), and 95% used
+// is Pause. Each level scenario is built so both read the same level.
 // LEVEL_OF says which level each level scenario must read; the layout run checks it on the page.
 function base() {
   return {
@@ -68,13 +70,13 @@ const SCENARIOS = {
     s.manual.fiveHour.used = 22;
     return s;
   },
-  // 33% used, and Tuesday went past its budget: the pace reaches 100% about 13 h before the reset
+  // 33% used, and today went past its budget (Tight): the pace reaches 100% about 13 h before the reset
   tight: (s) => {
     s.manual.weekly.used = 33;
-    s.manual.dayStart.used = 25;
-    s.manual.days[key(TODAY - DAY)] = { spent: 19, budget: 13.9, endUsed: 25 };
+    s.manual.dayStart.used = 15;
+    s.manual.days[key(TODAY - DAY)] = { spent: 9, budget: 13.9, endUsed: 15 };
     s.manual.days[key(TODAY - 2 * DAY)] = { spent: 6, budget: 14.3, endUsed: 6 };
-    s.manual.days[key(TODAY)] = { spent: 8, budget: 12.9, endUsed: 33 };
+    s.manual.days[key(TODAY)] = { spent: 18, budget: 15.7, endUsed: 33 };
     s.manual.fiveHour.used = 81;
     return s;
   },

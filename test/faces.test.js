@@ -132,10 +132,11 @@ test("left alone it looks only at what is wrong", () => {
 });
 
 test("the verdict's mode: limit reached first, then the reserve, warming up, room, the level", () => {
-  const m = (o) => ({ forecast: { kind: "ok" }, reserveMode: false, head: { room: false, level: 1 }, ...o });
+  const m = (o) => ({ forecast: { kind: "ok" }, reserveMode: false, lv: { today: 1 }, head: { room: false, level: 1 }, ...o });
   assert.equal(verdictMode(m({ forecast: { kind: "out" }, reserveMode: true })), "locked");
   assert.equal(verdictMode(m({ reserveMode: true })), "reserve");
-  assert.equal(verdictMode(m({ forecast: { kind: "early" } })), "early");
+  assert.equal(verdictMode(m({ forecast: { kind: "early" }, lv: { today: null }, head: { room: false, level: 0 } })), "early");
+  assert.equal(verdictMode(m({ forecast: { kind: "early" } })), "moderate", "a week too young still rates today");
   assert.equal(verdictMode(m({ head: { room: true, level: 0 } })), "room");
   assert.equal(verdictMode(m({})), "moderate");
 });

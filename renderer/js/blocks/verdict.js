@@ -120,7 +120,7 @@ new ResizeObserver(() => fitChips()).observe($("vChips"));
 function verdictMode(m) {
   if (m.forecast.kind === "out") return "locked";
   if (m.reserveMode) return "reserve";
-  if (m.forecast.kind === "early") return "early";
+  if (verdictUnrated(m)) return "early";
   return m.head.room ? "room" : LEVEL_KEYS[m.head.level];
 }
 // The answer's short why, one line under it. The longer one (verdictReason) is the verdict's tooltip.
@@ -141,10 +141,11 @@ function verdictAnswer(m) {
   return { text, face: [faceText(faceRest({ mode }))] };
 }
 
-// The level the verdict shows. While the projection is still missing the level would rest on one
-// noisy day, so it stays "not rated" (null), unless the week is already so far gone that it reads Pause.
+// The level the verdict shows. It rests on today, so it is "not rated" (null) only when today has nothing to rate
+// (no budget and no use yet, early in the week) and no fact raised it.
+const verdictUnrated = (m) => m.forecast.kind === "early" && m.lv.today === null && m.head.level === 0;
 function verdictLevel(m) {
-  return m.forecast.kind === "early" && !weekAtPause(m.w.used, hoursToReset(m)) ? null : m.head.level;
+  return verdictUnrated(m) ? null : m.head.level;
 }
 
 // Inside the active hours (Settings > Plan), or all day when there are none

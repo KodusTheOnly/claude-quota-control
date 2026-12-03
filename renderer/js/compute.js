@@ -64,10 +64,10 @@ function compute(src) {
   m.lv = computeLevels(m);
   m.head = headroom(m);
   // Early in a week with history (usualPaceOnly) the projection is only an early guess from the past weeks: the
-  // verdict follows today's budget, the week's color follows the verdict, and nothing on the screen warns of the
-  // limit from that guess (no limit chips, no broken bar, no time locked out on the chart). Today's own warnings stay.
+  // week's color follows the verdict (Tight at most), and nothing on the screen warns of the limit from that guess
+  // (no limit chips, no broken bar, no time locked out on the chart). Today's own warnings stay.
   m.guess = usualPaceOnly(m) && !weekAtPause(w.used, hoursToReset(m));
-  if (m.guess) m.lv.week = m.head.level;
+  if (m.guess) m.lv.week = Math.min(m.head.level, 2);
   // The last day with room to spend: the risk is leaving it unused, not running out, so the week takes the accent
   m.endRoom = Boolean(m.head.room) && w.resetsAt - now <= DAY;
   // Today's own share of the plan; the rest of today's budget was carried over from earlier days
@@ -213,20 +213,24 @@ function computeLevels(m) {
 // The projection rests on the past weeks alone: this week has under MIN_WEIGHTED_DAYS or under 1% of its own
 const usualPaceOnly = (m) => Boolean(m.proj && m.proj.weeks > 0 && (m.proj.elapsed < MIN_WEIGHTED_DAYS || m.w.used < 1));
 
-// The answer to "can I use Claude until the reset?" follows the projection (the week's level while
-// there is none yet). Only one thing can raise it: a week already at WEEK_PAUSE_AT or more (see weekAtPause).
+// The session is at its limit right now (and no extra usage carries on): nothing can be used until it resets
+const sessionLocked = (m) => Boolean(m.five && m.five.resetsAt > m.now && asShownPct(m.five.used) >= 100 && !extraCoversLimit(state.settings && state.settings.extra));
+
+// The answer to "what should I do now?" follows facts only, never the projection: today's use against today's budget
+// (the budget already gives the rest of the week its share, so keeping to it keeps the week safe). Facts raise it: the
+// week at the limit or at WEEK_PAUSE_AT or more (see weekAtPause), the session at its limit. Where the week is heading
+// is the week bar's to say.
 function headroom(m) {
   const signals = [];
   const add = (level, reason, until) => signals.push({ level, reason, until });
 
   // Early in a week with history the projection is mostly the past weeks and a few noisy hours, not this week: the
   // answer follows today's budget instead (Tight at most). The chips still show where the usual pace leads.
-  const usualOnly = usualPaceOnly(m);
-  const base = usualOnly ? Math.min(m.lv.today ?? 0, 2) : m.lv.projection ?? m.lv.week ?? 0;
-  if (weekAtPause(m.w.used, hoursToReset(m))) add(3, t("reason.weekAt", { pct: pct(m.w.used) }), m.w.resetsAt);
-  else if (usualOnly && base > 0) add(base, t("reason.todayOver", { pct: pct(m.todayRatio * 100) }), m.w.resetsAt);
-  else if (base > 0 && m.lv.lock && m.lv.lock.at !== null) add(base, t("reason.weekLocked", { goal: m.g.goal, when: fmtWhen(m.lv.lock.at, m.now), dur: lockDur(m.lv.lock.hours) }), m.w.resetsAt);
-  else if (base > 0) add(base, t("reason.weekRatio", { ratio: m.lv.weekRatio === null ? "–" : fmtNum(m.lv.weekRatio, 2, 2) }), m.w.resetsAt);
+  const base = m.lv.today ?? 0;
+  if (m.w.used >= 100) add(3, t("reason.weekAt", { pct: pct(m.w.used) }), m.w.resetsAt);
+  else if (weekAtPause(m.w.used, hoursToReset(m))) add(3, t("reason.weekAt", { pct: pct(m.w.used) }), m.w.resetsAt);
+  if (sessionLocked(m)) add(3, t("reason.sessionLocked", { when: fmtTime(m.five.resetsAt) }), m.five.resetsAt);
+  if (base > 0) add(base, t("reason.todayOver", { pct: pct(m.todayRatio * 100) }), Math.min(dayStartAfter(m.now), m.w.resetsAt));
 
   const level = Math.max(base, ...signals.map((s) => s.level));
   const top = signals.filter((s) => s.level === level);

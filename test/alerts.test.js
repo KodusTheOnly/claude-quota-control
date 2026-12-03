@@ -24,7 +24,7 @@ function load() {
 }
 
 // The few fields levelAlert reads, for a week with a projection
-const numbers = (level) => ({ forecast: { kind: "fits" }, w: { used: 50 }, head: { level, guide: "guide", reason: "reason" } });
+const numbers = (level) => ({ forecast: { kind: "fits" }, w: { used: 50 }, lv: { today: level }, head: { level, guide: "guide", reason: "reason" } });
 
 // Plays a run of fresh readings: each one is [level, ms]. Returns the notes the main process would show.
 function play(readings, startLevel = 1) {
@@ -73,9 +73,9 @@ test("Free and Moderate never notify, and neither does going down", () => {
   assert.equal(play([[2, at(7, 9)]], 3).length, 0, "Pause to Tight is a drop");
 });
 
-test("while warming up the level is not rated, so nothing notifies", () => {
+test("while warming up with nothing to rate today, the level is not rated, so nothing notifies", () => {
   const sb = load();
-  const m = { ...numbers(2), forecast: { kind: "early" }, w: { used: 30 } };
+  const m = { ...numbers(0), forecast: { kind: "early" }, w: { used: 30 }, lv: { today: null } };
   const res = vm.runInContext("levelAlert", sb)(m, 0, at(7, 9));
   assert.equal(res.level, null);
   assert.equal(res.note, null);
