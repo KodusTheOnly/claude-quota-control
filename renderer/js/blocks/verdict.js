@@ -31,11 +31,11 @@ function verdictFigures(m) {
 }
 
 // The chips of the second line. The first one says the most; fitChips() drops the last ones first when the line is narrow.
-//   on its way to the goal   ◷ goal ~Mon 20:00 · ⊘ locked 12 h · ▼ slow down ~15%
-//   under the plan           nothing: the week bar shows where the week ends and what is left over
-//   on the reserve           ◫ reserve 6% · ◷ lasts ~3h 20m
-//   warming up               "Too early to tell" (words only), also while the projection is an early guess (m.guess)
-// Then "! session first ~14:00" when the session runs out before the week, and "◫ reserve 10%" while a reserve is held.
+//   on its way past the limit  ~ at this pace, out  Sat   (an estimate: ~, dashed, its own color; the week bar has more)
+//   under the plan             nothing: the week bar shows where the week ends and what is left over
+//   on the reserve             ◫ reserve 6% · ◷ lasts ~3h 20m
+//   warming up                 "Too early to tell" (words only), also while the projection is an early guess (m.guess)
+// Then "~ session out 14:00" when the session runs out before the week, and "◫ reserve 10%" while a reserve is held.
 // The weekly reset always comes last, quiet: "↻ Tue 08:00 · 16h 13m".
 function bandChips(m) {
   return [...stateChips(m), resetChip(m)];
@@ -57,17 +57,16 @@ function stateChips(m) {
   if (m.forecast.kind === "early" || !m.lv.proj) return [{ value: t("forecast.early") }];
   // An early guess warns of no limit: the week is too early to tell, the session and the reserve still have their say
   const chips = m.guess ? [{ value: t("forecast.early") }] : [];
+  // The forecast, marked as one (~, dashed, the estimate's color), so it never reads as a fact about now: at this pace
+  // the week runs out on that day. The week bar has the rest (when, and for how long).
   const lock = m.lv.lock;
   if (!m.guess && m.lv.projection >= 1 && lock && lock.at !== null) {
-    const when = `~${shortWeekday(new Date(lock.at))} ${fmtTime(lock.at)}`;
-    chips.push({ icon: "◷", word: t("chip.goal"), value: when, title: `${t("band.out", { goal: m.g.goal })} ${when}` });
-    chips.push({ icon: "⊘", word: t("chip.locked"), value: lockDur(lock.hours), title: t("band.early", { dur: lockDur(lock.hours) }), warn: true });
-    // Slowing down by 90% or more means stopping: the chip says so instead of "slow down ~100%"
-    if (m.lv.slow !== null) chips.push(m.lv.slow >= 90 ? { icon: "■", value: t("chip.stop"), title: t("band.slow", { pct: m.lv.slow }), warn: true } : { icon: "▼", word: t("chip.slow"), value: `~${m.lv.slow}%`, title: t("band.slow", { pct: m.lv.slow }) });
+    const day = shortWeekday(new Date(lock.at));
+    chips.push({ icon: "~", word: t("chip.runsOut"), value: day, title: t("band.runsOut", { when: `${day} ${fmtTime(lock.at)}` }), est: true });
   }
-  // "Session first" only for the session: when the week comes first, the goal chip already says it
+  // "Session first" only for the session: when the week comes first, the forecast chip already says it
   const first = limitsFirst(m);
-  if (first && first.kind === "session") chips.push({ icon: "!", word: t("chip.first"), value: `~${fmtTime(first.ms)}`, title: t("band.first", { what: t("band.firstSession"), when: fmtTime(first.ms) }) });
+  if (first && first.kind === "session") chips.push({ icon: "~", word: t("chip.first"), value: fmtTime(first.ms), title: t("band.first", { what: t("band.firstSession"), when: fmtTime(first.ms) }), est: true });
   const held = Math.min(reserveHeld(m.now, m.w.resetsAt, m.g), reserveLeft(m.w.used, m.g));
   if (held > 0) {
     const rw = reserveWindow(m.w.resetsAt, m.g);
@@ -81,7 +80,7 @@ function stateChips(m) {
 
 function paintChips(m) {
   $("vChips").replaceChildren(...bandChips(m).map((c) => {
-    const el = node("span", `chip${c.warn ? " warn" : ""}${c.icon ? "" : " plain"}${c.quiet ? " quiet" : ""}`);
+    const el = node("span", `chip${c.warn ? " warn" : ""}${c.est ? ` est lv-${LEVEL_KEYS[m.lv.week] || "none"}` : ""}${c.icon ? "" : " plain"}${c.quiet ? " quiet" : ""}`);
     if (c.icon) el.append(node("i", "ci", c.icon));
     if (c.word) el.append(node("span", "cw", c.word));
     if (c.icon) el.append(node("span", "cl")); // the dotted leader to the value
@@ -123,15 +122,19 @@ function verdictMode(m) {
   if (verdictUnrated(m)) return "early";
   return m.head.room ? "room" : LEVEL_KEYS[m.head.level];
 }
-// The answer's short why, one line under it. The longer one (verdictReason) is the verdict's tooltip.
-// Early in a week with history the answer follows today's budget (usualPaceOnly): when the usual pace still leads past
-// the limit, the line speaks of today, not of a week that "ends with room to spare".
+// The answer's short why, one line under it: what to do now, as facts. Where today can take the week ("Go up to 59%
+// today", the white mark on the week bar), or why not. The forecast is never here: it is the estimate chip's and the
+// week bar's. The longer why (verdictReason) is the verdict's tooltip.
 function verdictWhy(m) {
   const mode = verdictMode(m);
-  const first = limitsFirst(m);
-  if (mode !== "locked" && first && first.kind === "session") return t("why.session");
-  if (mode === "free" && usualPaceOnly(m) && m.lv.projection > 0) return t("why.today");
-  return t(`why.${mode}`);
+  if (mode === "locked") return t("why.locked");
+  if (sessionLocked(m)) return t("why.sessionLocked", { when: fmtTime(m.five.resetsAt) });
+  if (mode === "reserve") return t("why.reserve");
+  if (mode === "early") return t("why.early");
+  if (weekAtPause(m.w.used, hoursToReset(m))) return t("why.pause");
+  if (m.limit === null) return t("why.noBudget");
+  if (asShownPct(m.w.used) >= asShownPct(m.limit)) return t("why.spent");
+  return t("why.goTo", { pct: `${r0(m.limit)}%` });
 }
 // The answer in one or two words, and the face at rest for the mode (the tray card shows it, still). The face is
 // decoration (aria-hidden): the level keeps its color, shape and word. It lives in face.js.

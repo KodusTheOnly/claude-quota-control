@@ -293,9 +293,11 @@ function drawPaceChart() {
   add("line", { x1: nx, x2: nx, y1: T, y2: H - B, stroke: nowColor, "stroke-width": 1.5 });
   // A limit hit just before now would sit on the NOW dot: the padlock takes the dot's place instead
   const lockNow = sLocks.find((l) => l.until > m.now && nx - X(l.x) < rem);
-  if (!lockNow) add("circle", { cx: nx, cy: ny, r: 5, fill: color });
+  // The now point is a fact: it takes today's color (the used line's), not the week's forecast
+  const dotColor = m.lv.today === null ? PAL.muted : cssVar(`--${LEVEL_KEYS[m.lv.today]}`);
+  if (!lockNow) add("circle", { cx: nx, cy: ny, r: 5, fill: dotColor });
   // A ring that pings when the verdict's face glances at the chart (verdict.js puts .glance on the plot)
-  add("circle", { cx: nx, cy: ny, r: 13, fill: "none", stroke: color, "stroke-width": 2, class: "nowping" });
+  add("circle", { cx: nx, cy: ny, r: 13, fill: "none", stroke: dotColor, "stroke-width": 2, class: "nowping" });
 
   // Under each stretch with no reading, a ruler in the bottom margin: |—— no reading · 19h 25m ——|, the words only
   // when they fit

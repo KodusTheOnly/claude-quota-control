@@ -180,12 +180,14 @@ function paintWeekEnd(bar, m) {
   const ov = $("wOver"); // under the broken end, how far past the limit the pace leads: "+34%"
   for (const el of [bu, bk, ov]) el.classList.toggle("hidden", !over);
   const overBy = over ? Math.max(asShownPct(proj) - 100, 1) : 0;
-  ov.textContent = over ? `+${overBy}%` : "";
   bar.dataset.burst = String(level);
   // The break says when the week hits 100% and for how long Claude stops; the number, where the pace would end and by how
-  // much it runs over.
+  // much it runs over. Under the break the forecast says it too, marked as one (~): "~ limit Sat 20:24 · locked 28 h · +20%".
+  // The verdict says only what to do now, so this is the one place the screen says when the week runs out.
   const lock = m.lv.lock;
   const at = (ms) => `${shortWeekday(new Date(ms))} ${fmtTime(ms)}`;
+  const when = over && lock && lock.at !== null ? [`${t("chip.goal")} ${at(lock.at)}`, `${t("chip.locked")} ${lockDur(lock.hours)}`] : [];
+  ov.textContent = over ? `~ ${[...when, `+${overBy}%`].join(" · ")}` : "";
   const breakV = over && lock && lock.at !== null ? t("tip.burstV", { when: at(lock.at), dur: lockDur(lock.hours), reset: at(m.w.resetsAt) }) : "";
   for (const el of [bu, bk]) setTip(el, "burst", breakV, true);
   setTip(ov, "over", over ? t("tip.overV", { pct: asShownPct(proj), over: `${overBy}%` }) : "", true);

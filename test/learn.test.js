@@ -257,11 +257,11 @@ test("compute: early in the week, within today's budget, the verdict is calm", (
   assert.equal(out.head, 0);
 });
 
-test("early in the week, calm on today's budget while the usual pace runs out, the short why speaks of today", () => {
+test("early in the week, calm on today's budget while the usual pace runs out, the short why says where to go today", () => {
   const out = heavyStart(5);
   assert.equal(out.head, 0);
   assert.ok(out.proj > 0, "the usual pace leads past the limit");
-  assert.equal(out.why, "why.today");
+  assert.match(out.why, /^why\.goTo/);
 });
 
 // The same heavy weeks, seen from the screen: chips, the tray's figures and the chart's lockout and room to spend
@@ -273,7 +273,7 @@ function heavyScreen(now, used, usedAtDayStart) {
   return plain(vm.runInContext(`(() => {
     const m = compute(__src);
     const s = paceSeries(m);
-    return { guess: m.guess, proj: m.lv.projection, chips: stateChips(m).map((c) => c.value), figures: verdictFigures(m), lock: s.lock, end: s.end && s.end.kind, mid: s.room ? s.room.mid : null };
+    return { guess: m.guess, proj: m.lv.projection, chips: stateChips(m).map((c) => c.value), est: Boolean(stateChips(m)[0] && stateChips(m)[0].est), figures: verdictFigures(m), lock: s.lock, end: s.end && s.end.kind, mid: s.room ? s.room.mid : null };
   })()`, sb));
 }
 
@@ -292,7 +292,8 @@ test("once the week has enough of its own, the limit chips, the tray's limit and
   const out = heavyScreen(at(2026, 11, 12, 14), 70, 50);
   assert.equal(out.guess, false);
   assert.ok(out.proj > 0);
-  assert.ok(out.chips.length >= 2 && out.chips[0] !== "forecast.early", `limit chips: ${out.chips}`);
+  assert.ok(out.chips.length >= 1 && out.chips[0] !== "forecast.early", `the forecast chip: ${out.chips}`);
+  assert.equal(out.est, true, "the forecast chip is marked as an estimate");
   assert.equal(out.figures.pct, "100%");
   assert.ok(out.lock, "the chart shows the time locked out");
 });
