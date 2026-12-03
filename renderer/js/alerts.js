@@ -73,7 +73,8 @@ function checkAlerts(m, fresh, src) {
   }
 }
 
-// The week's level, as the verdict shows it (not rated while warming up, unless the week is at Pause already).
+// The verdict's level (today, the session at its limit, the week at 95%; never the forecast), not rated while there is
+// nothing to rate yet.
 // Only a rise to Tight or Pause is worth a notification; Free and Moderate say nothing. The key holds the level and
 // the local day, and the main process shows a key only once (it keeps them in the settings, `notified`), so each
 // level notifies at most once a day, even after going down and up again or a restart.

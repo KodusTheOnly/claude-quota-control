@@ -69,11 +69,12 @@ test("English: the table and the rules show the real cutoffs, weights and the 95
   assert.ok(text.includes("Session, first 30 min (% used)"), "% used only in the first minutes");
   assert.ok(text.includes("0 min is Free, up to 30 min is Moderate, up to 90 min is Tight and above 90 min is Pause"), "session minutes rule");
   assert.ok(text.includes("Above 90% it reads Pause, whatever the pace, while the reset is more than 30 min away"), "session Pause rule");
-  assert.ok(text.includes("Cut pace ~N% says how much the pace of the days left has to drop for the week to end at 100% at the reset"), "cut pace");
-  assert.ok(text.includes("the verdict reads Warming up"));
+  assert.ok(text.includes("Pace cut needed (in Math) says how much the pace of the days left has to drop for the week to end at 100% at the reset"), "cut pace");
+  assert.ok(text.includes("The verdict (\"what should I do now?\") never follows the projection"), "the verdict reads today");
+  assert.ok(text.includes("a week already at 95% or more reads Pause"), "the 95% rule");
   assert.ok(text.includes("Today and days (used ÷ budget)"), "the ratio scale is only for Today and the days");
   assert.ok(text.includes("Week (hours without Claude before the reset)"), "the week is on the hours scale");
-  assert.ok(text.includes("The week is rated on this same scale"));
+  assert.ok(text.includes("The week bar is rated on this same scale"));
   assert.equal(body.find("tr").length, 5, "a header row and the four levels");
   assert.equal(body.find("dt").length, 6);
 });
@@ -88,10 +89,10 @@ test("Portuguese: same page, with decimal commas and the Portuguese names", () =
   assert.ok(text.includes("O nível conta quantas horas você ficaria sem Claude antes do reset se mantiver o ritmo de agora: 0 h é Livre, até 5 h é Moderado, até 24 h é Apertado e acima de 24 h é Pare"), "hours rule");
   assert.ok(text.includes("5 h é uma sessão"));
   assert.ok(text.includes("conta até 100% do limite, onde o Claude para"));
-  assert.ok(text.includes("Reduza o ritmo ~N% diz quanto o ritmo dos dias que faltam precisa cair"));
-  assert.ok(text.includes("o veredito fica Acordando"));
+  assert.ok(text.includes("Redução de ritmo necessária (na Matemática) diz quanto o ritmo dos dias que faltam precisa cair"));
+  assert.ok(text.includes("O veredito (\"o que eu faço agora?\") nunca segue a projeção"));
   assert.ok(text.includes("Hoje e dias (usado ÷ orçamento)"));
-  assert.ok(text.includes("A semana usa essa mesma escala"));
+  assert.ok(text.includes("A barra da semana usa essa mesma escala"));
 });
 
 test("the page follows the code: change a cutoff and Help changes with it", () => {

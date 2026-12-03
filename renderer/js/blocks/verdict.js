@@ -12,22 +12,12 @@ function verdictReason(m) {
   return h.reason + rate;
 }
 
-// The big number of the verdict and the words next to it ("86%", "at reset · in 4d 21h"), as the tray card shows them.
-// The band in the Overview says it its own way, see bandFigures.
+// The big number of the verdict and the words next to it, as the tray card shows them: like the verdict, what to do now.
+// Where the week can go today ("59%", "today's limit"), never the forecast.
 function verdictFigures(m) {
-  const proj = m.lv.proj;
-  const out = m.forecast.kind === "out";
-  // On its way past the limit: the week cannot end above 100%, so it says 100% and when the limit comes, as the band's chip does
-  const lock = m.lv.lock;
-  if (!out && !m.guess && proj && m.lv.projection >= 1 && lock && lock.at !== null) {
-    return { pct: "100%", when: `${t("chip.goal")} ~${shortWeekday(new Date(lock.at))} ${fmtTime(lock.at)}` };
-  }
-  // An early guess (m.guess) is no figure for the week yet
-  const shown = proj && !m.guess;
-  return {
-    pct: out ? "100%" : shown ? `${r0(Math.min(proj.projected, 100))}%` : "–",
-    when: out ? t("forecast.out") : shown ? t("verdict.when", { dur: fmtDur(m.w.resetsAt - m.now) }) : t("forecast.early"),
-  };
+  if (m.forecast.kind === "out") return { pct: "100%", when: t("forecast.out") };
+  if (m.limit === null) return { pct: "–", when: t(m.reserveMode ? "why.reserve" : "why.noBudget") };
+  return { pct: `${r0(m.limit)}%`, when: t("verdict.todayLimit") };
 }
 
 // The chips of the second line. The first one says the most; fitChips() drops the last ones first when the line is narrow.

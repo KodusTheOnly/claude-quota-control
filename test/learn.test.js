@@ -282,7 +282,7 @@ test("early in the week the usual pace is only a guess: no limit chips, no limit
   assert.equal(out.guess, true);
   assert.ok(out.proj > 0, "the usual pace leads past the limit");
   assert.deepEqual(out.chips, ["forecast.early"]);
-  assert.deepEqual(out.figures, { pct: "–", when: "forecast.early" });
+  assert.deepEqual(out.figures, { pct: "10%", when: "verdict.todayLimit" }, "the tray says where today can go, never the guess");
   assert.equal(out.lock, null);
   assert.notEqual(out.end, "lock");
   assert.equal(out.mid, null);
@@ -294,7 +294,7 @@ test("once the week has enough of its own, the limit chips, the tray's limit and
   assert.ok(out.proj > 0);
   assert.ok(out.chips.length >= 1 && out.chips[0] !== "forecast.early", `the forecast chip: ${out.chips}`);
   assert.equal(out.est, true, "the forecast chip is marked as an estimate");
-  assert.equal(out.figures.pct, "100%");
+  assert.equal(out.figures.when, "verdict.todayLimit", "the tray still says today, not the forecast");
   assert.ok(out.lock, "the chart shows the time locked out");
 });
 
