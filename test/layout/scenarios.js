@@ -60,13 +60,14 @@ function base() {
 const SCENARIOS = {
   // 31% used: the pace reaches 100% about 3 h before the reset
   moderate: (s) => s,
-  // 14% used: the pace never reaches 100% before the reset
+  // 5% used, all of it today: the pace never reaches 100% before the reset, and the two quiet days before left their share
+  // to today (17.8%, 1.24 times its own 14.3%), so the verdict has Room
   free: (s) => {
-    s.manual.weekly.used = 14;
-    s.manual.dayStart.used = 9;
-    s.manual.days[key(TODAY)] = { spent: 5, budget: 14, endUsed: 14 };
-    s.manual.days[key(TODAY - DAY)] = { spent: 5, budget: 14, endUsed: 9 };
-    s.manual.days[key(TODAY - 2 * DAY)] = { spent: 4, budget: 14, endUsed: 4 };
+    s.manual.weekly.used = 5;
+    s.manual.dayStart.used = 0;
+    s.manual.days[key(TODAY)] = { spent: 5, budget: 17.8, endUsed: 5 };
+    s.manual.days[key(TODAY - DAY)] = { spent: 0, budget: 14, endUsed: 0 };
+    s.manual.days[key(TODAY - 2 * DAY)] = { spent: 0, budget: 14, endUsed: 0 };
     s.manual.fiveHour.used = 22;
     return s;
   },

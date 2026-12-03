@@ -111,19 +111,33 @@ test("by default the plan aims at 100% with no reserve, even with a goal saved b
   assert.equal(m.reserveMode, false);
 });
 
-test("room to spend: no lockout ahead, but the pace ends more than 8 points under the plan", () => {
+test("the week's room to spend, a forecast: no lockout ahead, but the pace ends more than 8 points under the plan", () => {
   // 20% in 2.5 days projects 56%, 44 points under 100%
-  const low = run(20).m;
+  assert.equal(run(20).m.lv.weekRoom, true);
+  // 33% projects 92.4%, under 100% but by less than 8 points
+  assert.equal(run(33).m.lv.weekRoom, false);
+  // A reserve held moves the line: 28% projects 78.4%, room under 100% but on plan under 80% (a 20% reserve)
+  assert.equal(run(28).m.lv.weekRoom, true);
+  assert.equal(run(28, { reserve: 20 }).m.lv.weekRoom, false);
+  // Too early to project: no room either
+  assert.equal(run(0.5).m.lv.weekRoom, false);
+});
+
+test("the verdict's Room is today's: earlier days left their share unused and it came into today", () => {
+  // Friday 00:00 to the reset is 5.33 plan days and today's own share is 100 / 7 = 14.3%.
+  // At 5% when the day began, today's budget is 95 / 5.33 = 17.8%: 1.25 times its share, so Room
+  const low = run(10).m;
+  assert.ok(Math.abs(low.planToday - 100 / 7) < 1e-9);
   assert.equal(low.head.level, 0);
   assert.equal(low.head.room, true);
-  // 33% projects 92.4%, under 100% but by less than 8 points
-  const close = run(33).m;
-  assert.equal(close.head.room, false);
-  // A reserve held moves the line: 28% projects 78.4%, room under 100% but on plan under 80% (a 20% reserve)
-  assert.equal(run(28).m.head.room, true);
-  assert.equal(run(28, { reserve: 20 }).m.head.room, false);
-  // Too early to project: no room either
-  assert.equal(run(0.5).m.head.room, false);
+  assert.ok(low.head.reason.includes("reason.free.room"), low.head.reason);
+  // At 15%, 85 / 5.33 = 15.9%: only 1.12 times. The week still heads far under the plan, but that is the week bar's.
+  const plain = run(20).m;
+  assert.equal(plain.lv.weekRoom, true);
+  assert.equal(plain.head.room, false);
+  assert.ok(!plain.head.reason.includes("reason.free.room"));
+  // A reserve held keeps both the budget and today's share to the plan, so the same day still has Room
+  assert.equal(run(10, { reserve: 20 }).m.head.room, true);
 });
 
 test("the pace needed to end at the plan's ceiling and the pace so far", () => {

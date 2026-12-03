@@ -273,8 +273,13 @@ const GOAL = 100;
 const RESERVE_MAX = 20; // the largest choice in Settings
 const RELEASE_CHOICES = [24, 48, 72, 0];
 const RELEASE_DEFAULT = 48;
-// How far under the plan's ceiling the pace has to end (in points of the week) for the verdict to say there is room to spend
+// How far under the plan's ceiling the pace has to end (in points of the week) for the week to have room to spend (a
+// forecast: the week bar and the chart say it, never the verdict)
 const ROOM_GAP = 8;
+// Room today, the verdict's: today's budget is at least this many times the plan's own share of today (what earlier days
+// left unused came into today), by at least ROOM_TODAY_MIN points, and today is still Free
+const ROOM_TODAY = 1.2;
+const ROOM_TODAY_MIN = 2;
 // The plan with no reserve: the whole limit
 const FULL_WEEK = { goal: GOAL, reserve: 0, release: 0 };
 

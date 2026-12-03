@@ -96,7 +96,7 @@ function renderHelpCalc() {
   add("session", { min: SESSION_PACE_AFTER, ...sessionCutoffs() });
   add("expected", { weights });
   add("budget");
-  add("proj", { weeks: LEARN_WEEKS, weekPause: WEEK_PAUSE_AT, pauseHours: WEEK_PAUSE_HOURS, days: fmtNum(MIN_WEIGHTED_DAYS), lock: goalSettings().goal, room: ROOM_GAP, shown: LOCK_HOURS_SHOWN, ...lockCutoffs() });
+  add("proj", { weeks: LEARN_WEEKS, weekPause: WEEK_PAUSE_AT, pauseHours: WEEK_PAUSE_HOURS, days: fmtNum(MIN_WEIGHTED_DAYS), lock: goalSettings().goal, room: ROOM_GAP, roomX: fmtNum(ROOM_TODAY), shown: LOCK_HOURS_SHOWN, ...lockCutoffs() });
   add("red");
   add("round");
   body.appendChild(dl);

@@ -61,6 +61,8 @@ function compute(src) {
   const proj = learnedProjection(w.used, w.resetsAt, now, weights(), learn, given, lockedUntil || now);
   const forecast = forecastWeek(w, now, proj);
   const m = { now, today, g, usedStart, ceiling, reserveMode, budget, spent, dayOff, idle, todayRatio, leftAtDayStart, w, perDay, five, pace, days, rolled, forecast, learn, proj, drops, given };
+  // Today's own share of the plan; the rest of today's budget was carried over from earlier days
+  m.planToday = planDayShare(now, w.resetsAt, weights(), g);
   m.lv = computeLevels(m);
   m.head = headroom(m);
   // Early in a week with history (usualPaceOnly) the projection is only an early guess from the past weeks: the
@@ -69,9 +71,7 @@ function compute(src) {
   m.guess = usualPaceOnly(m) && !weekAtPause(w.used, hoursToReset(m));
   if (m.guess) m.lv.week = Math.min(m.head.level, 2);
   // The last day with room to spend: the risk is leaving it unused, not running out, so the week takes the accent
-  m.endRoom = Boolean(m.head.room) && w.resetsAt - now <= DAY;
-  // Today's own share of the plan; the rest of today's budget was carried over from earlier days
-  m.planToday = planDayShare(now, w.resetsAt, weights(), g);
+  m.endRoom = Boolean(m.lv.weekRoom) && w.resetsAt - now <= DAY;
   // Where the week can go today, and whether today's pace lasts until the end of the day
   m.limit = todayLimit(m);
   m.dayEnd = todayEnd(now, w.resetsAt);
@@ -204,10 +204,18 @@ function computeLevels(m) {
   // The pace the plan asks for (to end at the ceiling at the reset) and the pace so far, both in % per weighted day
   const need = proj && proj.left > 0.05 ? Math.max(m.ceiling - m.w.used, 0) / proj.left : null;
   const doing = proj ? proj.rate : null;
-  // Room to spend: no lockout ahead, but the pace ends well under the plan's ceiling (more than ROOM_GAP points)
-  const room = !m.reserveMode && lockLevel === 0 && m.w.used < 100 && m.forecast.kind !== "early"
+  // The week's room to spend, a forecast: no lockout ahead, and the pace ends well under the plan's ceiling (more than
+  // ROOM_GAP points). The week bar and the chart show it; the verdict has its own room, today's (todayRoom).
+  const weekRoom = !m.reserveMode && lockLevel === 0 && m.w.used < 100 && m.forecast.kind !== "early"
     && asShownPct(proj.projected) < asShownPct(m.ceiling) - ROOM_GAP;
-  return { ...lv, expected, weekRatio, proj, projRatio, lock, slow, need, doing, room };
+  return { ...lv, expected, weekRatio, proj, projRatio, lock, slow, need, doing, weekRoom };
+}
+
+// Room to spend today, a fact: earlier days left part of their share unused and it came into today, so today's budget
+// is well over the plan's own share of today (ROOM_TODAY times, by ROOM_TODAY_MIN points or more), and today is still Free
+function todayRoom(m) {
+  if (m.reserveMode || m.dayOff || m.lv.today !== 0 || !(m.planToday > 0)) return false;
+  return m.budget >= ROOM_TODAY * m.planToday && asShownPct(m.budget - m.planToday) >= ROOM_TODAY_MIN;
 }
 
 // The projection rests on the past weeks alone: this week has under MIN_WEIGHTED_DAYS or under 1% of its own
@@ -243,7 +251,7 @@ function headroom(m) {
     : "";
   return {
     level,
-    room: level === 0 && m.lv.room,
+    room: level === 0 && todayRoom(m),
     reserve: m.reserveMode,
     name: levelName(level),
     guide: levelGuide(level),
@@ -260,12 +268,8 @@ function freeReason(m) {
   if (m.budget > 0) parts.push(t("reason.free.today", { pct: pct(m.todayRatio * 100) }));
   const text = parts.join(", ");
   const sentence = text.charAt(0).toUpperCase() + text.slice(1) + ".";
-  // With a projection, say how much would be left at the reset, as a plain fact. Not while the verdict
-  // still reads "warming up" (forecastWeek waits for 1% used), so the two never disagree.
-  const L = m.lv;
-  if (m.forecast.kind !== "early" && L.proj && L.projection === 0 && L.proj.projected < m.ceiling) {
-    return `${sentence} ${t("reason.free.leftAtReset", { pct: pct(m.ceiling - L.proj.projected) })}`;
-  }
+  // With room today, say how much more today has than its usual share: a fact, like the rest of the verdict
+  if (todayRoom(m)) return `${sentence} ${t("reason.free.room", { pct: pct(m.budget - m.planToday) })}`;
   return sentence;
 }
 

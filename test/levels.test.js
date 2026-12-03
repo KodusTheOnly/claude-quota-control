@@ -81,12 +81,18 @@ test("the week's math shows hours above 48 in days", () => {
   assert.equal(m2.math.week.find(([k]) => k === "math.hoursLocked")[1], 'dur.lockHours {"n":12}');
 });
 
-test("a Free answer says how much would be left at the reset, as a plain fact", () => {
-  const m = run(reading({ used: 25 })); // projects 70%, 30% under the limit
+test("a Free answer says only facts: nothing about what would be left at the reset", () => {
+  const m = run(reading({ used: 25 })); // projects 70%, 30% under the limit; today 5 of 80 / 5.33 = 15%
   assert.equal(m.head.level, 0);
   assert.equal(m.lv.lock.at, null);
   assert.equal(m.lv.slow, null, "no slow down while Free");
-  assert.ok(m.head.reason.includes('reason.free.leftAtReset {"pct":"30%"}'), m.head.reason);
+  assert.equal(m.head.reason, 'Reason.free.week {"pct":"25%"}, reason.free.today {"pct":"33%"}.');
+});
+
+test("with Room today, the Free answer says how much more today has than its share", () => {
+  const m = run(reading({ used: 10 })); // today's budget 95 / 5.33 = 17.8%, its share 14.3%: 3.5 points more
+  assert.equal(m.head.room, true);
+  assert.ok(m.head.reason.includes('reason.free.room {"pct":"4%"}'), m.head.reason);
 });
 
 test("the answer never follows the projection: a week heading past the limit with today on budget reads Free", () => {
