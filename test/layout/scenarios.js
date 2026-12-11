@@ -123,6 +123,32 @@ const SCENARIOS = {
     s.manual.days = { [key(TODAY - DAY)]: { spent: 12, budget: 15.8, endUsed: 12 }, [key(TODAY)]: { spent: 12, budget: 15, endUsed: 24 } };
     return s;
   },
+  // The reset still ahead in the calendar week (Friday 15:00, Sunday to Saturday): the week began last Friday, so its
+  // first days wrap around into the loop after the reset, each card there with next week's day under it
+  resetahead: (s) => {
+    const resetsAt = new Date(2026, 9, 30, 15).getTime();
+    s.manual.anchor = resetsAt;
+    s.manual.weekly = { used: 56, resetsAt };
+    s.manual.dayStart.used = 44;
+    s.manual.days = {
+      [key(TODAY - 5 * DAY)]: { spent: 4, budget: 6, endUsed: 4 },
+      [key(TODAY - 4 * DAY)]: { spent: 10, budget: 14, endUsed: 14 },
+      [key(TODAY - 3 * DAY)]: { spent: 8, budget: 14, endUsed: 22 },
+      [key(TODAY - 2 * DAY)]: { spent: 12, budget: 14, endUsed: 34 },
+      [key(TODAY - DAY)]: { spent: 10, budget: 13.5, endUsed: 44 },
+      [key(TODAY)]: { spent: 12, budget: 14, endUsed: 56 },
+    };
+    s.products.resetsAt = resetsAt;
+    return s;
+  },
+  // Last week's readings, with the reset each one waited for: its line runs from Sunday to the reset on Monday and drops
+  // to where this week starts
+  lastweek: (s) => {
+    const prev = RESETS_AT - 7 * DAY;
+    s.readings = [[-90, 70, prev], [-78, 74, prev], [-68, 79, prev], [-56, 83, prev], [-50, 2, RESETS_AT], [-30, 14, RESETS_AT], [-6, 22, RESETS_AT], [0, 31, RESETS_AT]]
+      .map(([h, w, wr]) => ({ at: NOW + h * HOUR, w, s: 40, sr: null, wr }));
+    return s;
+  },
   // No session reading: the session cannot be rated
   notrated: (s) => {
     s.manual.fiveHour = null;

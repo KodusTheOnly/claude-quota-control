@@ -39,6 +39,25 @@ test("a repeated reading only moves the to time of the last one", async () => {
   assert.equal(store.readings.length, 2);
 });
 
+test("each reading keeps the weekly reset time it waits for, and a new one starts a new entry", async () => {
+  const { log, store } = load({ readings: [{ at: T - 10 * MIN, w: 10, s: 5, sr: T + 3600000 }], sessions: [] });
+  const W1 = T + 3 * 86400000;
+  const one = { weekly: 10, session: 5, sessionResetsAt: T + 3600000 };
+  await log({ at: T, ...one, weeklyResetsAt: W1 });
+  assert.equal(store.readings.length, 1, "an old entry without a reset time is the same reading");
+  assert.equal(store.readings[0].to, T);
+  assert.equal(store.readings[0].wr, W1, "and it gets the time now known");
+  await log({ at: T + 5 * MIN, ...one, weeklyResetsAt: W1 + 2 * MIN });
+  assert.equal(store.readings.length, 1, "a couple of minutes off is the same reset");
+  await log({ at: T + 10 * MIN, ...one, weeklyResetsAt: W1 + 86400000 });
+  assert.equal(store.readings.length, 2, "another weekly cycle is a new entry, even with the same numbers");
+  assert.equal(store.readings[1].wr, W1 + 86400000);
+  await log({ at: T + 15 * MIN, weekly: 12, session: 6, sessionResetsAt: T + 3600000 });
+  assert.equal(store.readings[2].wr, null, "a reading without one keeps null");
+  await log({ at: T + 20 * MIN, weekly: 13, session: 6, sessionResetsAt: T + 3600000, weeklyResetsAt: "soon" });
+  assert.equal(store.readings[3].wr, null, "nor a time that is not one");
+});
+
 test("two readings logged at the same time are both kept", async () => {
   const { log, store } = load({ readings: [], sessions: [] }, { slow: true });
   await Promise.all([

@@ -84,7 +84,6 @@ test("a late reset: Saturday 23:00 puts Saturday last, the cards hold what is le
   near(wed.m.week[6].budget, wed.m.week[5].budget * (23 / 24), "Saturday's 23 hours");
   near(wed.s.s0, -1 / 24, "the hour after the reset is a narrow stretch before Sunday");
   near(wed.s.span, 6 + 23 / 24);
-  near(wed.s.a0, wed.s.s0, "the axis starts at the reset");
   const sat = overview(at(2026, 12, 5, 15), reset, {}, 80, 78);
   assert.ok(sat.m.week[6].isToday, "on its last day the week has a today card");
   near(sat.m.budget, 22, "and it holds everything left");

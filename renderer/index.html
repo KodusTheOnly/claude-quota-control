@@ -207,7 +207,6 @@
                 <span class="dg" aria-hidden="true"></span>
                 <div class="days" id="days" role="group" aria-label="This week" data-i18n-aria="week.aria"></div>
                 <!-- The stretch with no day column (after the seventh, or before the first): named, so it does not read as a missing day (week.js) -->
-                <span class="dend" id="daysEnd" aria-hidden="true"><b data-i18n="days.reset">Reset</b><span id="daysEndText"></span></span>
                 <i class="todaybox hidden" id="todayBox" aria-hidden="true"></i>
               </div>
               <!-- Under the days: the legend on the left, how the week is planned and when it resets on the right -->
@@ -473,6 +472,14 @@
                       <button class="key" type="button" role="radio" aria-checked="false" data-value="pt-BR">Português</button>
                     </div>
                   </div>
+                  <div class="set stk" role="group" aria-labelledby="weekStartLabel">
+                    <div class="lb"><span id="weekStartLabel" data-i18n="weekStart.label">Week starts</span><small data-i18n="weekStart.note"></small></div>
+                    <div class="segc" id="weekStart" role="radiogroup" aria-labelledby="weekStartLabel">
+                      <button class="key" type="button" role="radio" aria-checked="false" data-value="auto" data-i18n="weekStart.auto">Match Windows</button>
+                      <button class="key" type="button" role="radio" aria-checked="false" data-value="sun" data-i18n="weekStart.sun">Sunday</button>
+                      <button class="key" type="button" role="radio" aria-checked="false" data-value="mon" data-i18n="weekStart.mon">Monday</button>
+                    </div>
+                  </div>
                   <div class="set stk" role="group" aria-labelledby="themeLabel">
                     <div class="lb"><span id="themeLabel" data-i18n="theme.label">Theme</span><small data-i18n="theme.note"></small></div>
                     <div class="segc" id="theme" role="radiogroup" aria-labelledby="themeLabel">
@@ -643,6 +650,7 @@
                 <header class="pl"><h2 class="pn" id="tHelpWeek"><b>04</b><span data-i18n="help.g.week">Week</span></h2></header>
                 <dl class="help-list">
                   <div class="ent"><dt data-i18n="help.wbar.t"></dt><dd data-i18n="help.wbar.d"></dd></div>
+                  <div class="ent"><dt data-i18n="help.chart.t"></dt><dd data-i18n="help.chart.d"></dd></div>
                   <div class="ent"><dt data-i18n="help.forecast.t"></dt><dd data-i18n="help.forecast.d"></dd></div>
                   <div class="ent"><dt data-i18n="help.perday.t"></dt><dd data-i18n="help.perday.d"></dd></div>
                   <div class="ent"><dt data-i18n="help.plan.t"></dt><dd data-i18n="help.plan.d"></dd></div>

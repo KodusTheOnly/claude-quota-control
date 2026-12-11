@@ -369,6 +369,10 @@ html[data-screens="paper"]:not([data-theme="dark"]) .pleds i.at { box-shadow: no
 .hact { position: absolute; bottom: 0; height: 3px; z-index: 3; background: var(--crt-accent); opacity: .75; }
 .hc.m { background: color-mix(in srgb, var(--c, var(--free)) calc(var(--a, 1) * 100%), transparent); }
 .hc.e { background: color-mix(in srgb, var(--c, var(--free)) calc(var(--a, 1) * 45%), transparent); }
+/* Another week's dates on the calendar week (the loop): last week's own hours (.pw, in last week's color) or this
+   week's that wrapped there, a little fainter */
+.hc.ow { opacity: .7; }
+.hc.pw { --c: var(--crt-prev); }
 /* An hour a 5-hour limit kept you out of: the red hatch of the chart's locked band (dimmer when it is still ahead) */
 .hc.lk { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--pause) 70%, transparent) 0 2px, color-mix(in srgb, var(--pause) 14%, transparent) 2px 5px); }
 .hc.lk.fut { opacity: .55; }
@@ -390,26 +394,16 @@ html[data-screens="paper"]:not([data-theme="dark"]) .pleds i.at { box-shadow: no
 /* The seven days: three rows each (name and date; the %, its level shape and the tag; the budget bar), and the state
    between them on a day with no reading */
 .dg { grid-column: 1; grid-row: 3; border-top: 1px solid var(--sline); background: var(--scr); }
-/* --ax is the chart's axis in days (week.js), from the reset to the next one; --dw is the part of it the seven days
-   cover and --dl where they start on it. The days cover only that part (the first column is narrower when its day starts
-   at the reset, the last one when it ends at the reset; week.js sets the columns) and leave the stretch with no day empty,
-   under the chart's: after the seventh day, or before the first. The line above them is the hours' bottom edge, so it runs on. */
-.days { grid-column: 2; grid-row: 3; position: relative; z-index: 1; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin-left: calc(100% * var(--dl, 0) / var(--ax, 7)); width: calc(100% * var(--dw, 7) / var(--ax, 7)); }
+/* The seven days of the calendar week (Settings > Display > Week starts), one equal column each, under the chart's */
+.days { grid-column: 2; grid-row: 3; position: relative; z-index: 1; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .day:last-child { border-right: 1px solid var(--crt-grid-day); }
-/* The stretch of the row with no day (--ew wide): the hours up to the reset after the seventh day, or the hours after the
-   reset before the first one (.atstart). It says where the reset is when it has the room. */
-.dend { grid-column: 2; grid-row: 3; justify-self: end; position: relative; z-index: 1; display: flex; flex-direction: column; gap: .1rem; min-width: 0; overflow: hidden; width: calc(100% * var(--ew, 0) / var(--ax, 7)); container: dend / inline-size; font: 400 var(--fs-xs)/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; color: var(--sm); }
-.dend.atstart { justify-self: start; }
-.dend > * { margin: 0 .5rem; }
-.dend b { margin-top: .3rem; font-weight: 600; }
-@container dend (max-width: 5.5rem) { .dend > * { display: none; } }
 .day {
   position: relative; display: flex; flex-direction: column; align-items: stretch; gap: .1rem; min-width: 0; padding: .3rem .5rem .35rem; overflow: hidden;
   text-align: left; font: inherit; color: var(--st); background: transparent; border: 0; border-left: 1px solid var(--crt-grid-day); border-radius: 0; cursor: pointer;
 }
 .day:first-child { border-left: 0; container: day0 / inline-size; }
-/* The first column starts at the reset, so it can be narrow: there the date, then today's budget give way to the %
-   (both stay in the button's title), and in the narrowest window the % gets smaller */
+/* In a narrow window the date, then today's budget give way to the % (both stay in the button's title), and in the
+   narrowest the % gets smaller. The columns are equal, so the first one measures them all. */
 @container day0 (max-width: 9rem) { .day .dt { display: none; } }
 @container day0 (max-width: 7.5rem) { .day .pr .bd { display: none; } }
 @container day0 (max-width: 3.5rem) { .days .day .nu { font-size: var(--fs-xs); } }
@@ -435,6 +429,14 @@ html[data-screens="paper"]:not([data-theme="dark"]) .pleds i.at { box-shadow: no
 .day.ahead .bg { margin-top: .1rem; }
 .day .wt { font: 400 var(--fs-xs)/1.3 var(--mono); color: var(--sm); white-space: nowrap; }
 .day .wt .wtw { font-style: normal; }
+/* The card that holds a reset: a dashed accent line where it falls in the day (--rf, 0 to 1), as on the chart */
+.day.rs::after { content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--rf, 0) * 100%); border-left: 1.5px dashed var(--crt-accent); opacity: .7; pointer-events: none; }
+/* A card whose date is another week's too (the loop): under a dashed line, the other week's day, "↺ Dec 13 Light ▲9%"
+   (its parts wrap in a narrow column).
+   On top, this week's day on last week's date is a little fainter (.ow). */
+.day .lp { display: flex; flex-wrap: wrap; column-gap: .45em; margin-top: auto; padding-top: .2rem; border-top: 1px dashed var(--crt-grid-day); font: 400 var(--fs-xs)/1.3 var(--mono); color: var(--sm); opacity: .85; }
+.day .lp > span { white-space: nowrap; }
+.day.ow > :not(.lp) { opacity: .75; }
 .day:hover:not(.locked) { background: var(--crt-hover); box-shadow: inset 0 0 0 1px var(--crt-accent); }
 .day.locked { cursor: default; }
 .day:focus-visible { outline: 2px solid var(--crt-accent); outline-offset: -2px; }

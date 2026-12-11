@@ -6,13 +6,15 @@ const { app, BrowserWindow, Tray, Menu, nativeImage, nativeTheme, ipcMain, Notif
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
-const { execSync, exec, spawn } = require("child_process");
+const { execSync, exec, execFile, spawn } = require("child_process");
 const { promisify } = require("util");
 const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 const claude = require("./claude-sync");
 const { readActivity } = require("./claude-activity");
 const i18n = require("./renderer/i18n.js");
 const { setupUpdates } = require("./updater");
+const { firstDayFromReg, firstDayFromLocale } = require("./week-start");
 const { createRefreshPolicy, normalizeAccelerator, timerVerdict, MIN_GAP, AUTO_READ_CHOICES, autoReadEvery, autoReadDelay, autoReadSkip, IDLE_CHECK_MS, backFromIdle, inActiveHours, sessionLockedUntil, noReadingReminderDue, NO_READING_CHECK } = require("./refresh-policy");
 
 const SLUG = "claude-quota-control";
@@ -33,6 +35,7 @@ const DEFAULT_SETTINGS = {
   theme: "dark", // a new install opens dark
   screens: "paper", // the data screens: light paper (default, light theme only; the dark theme shows CRT then), CRT, amber or green CRT
   motion: "full", // how much moves: everything, only what explains a change, or nothing (the system's reduced motion wins)
+  weekStart: "auto", // the week chart's first day: as Windows has it, Sunday or Monday
   openAtLogin: false,
   notifyAll: true,
   notifyLevel: true,
@@ -67,6 +70,7 @@ const FRAME = {
 const THEMES = ["system", "light", "dark"];
 const SCREENS = ["crt", "paper", "amber", "green"];
 const MOTIONS = ["full", "subtle", "off"]; // Settings > Display > Motion
+const WEEK_STARTS = ["auto", "sun", "mon"]; // Settings > Display > Week starts
 const frameColors = () => FRAME[nativeTheme.shouldUseDarkColors ? "dark" : "light"];
 
 // The title bar buttons are drawn by the system, so they have to be recolored with the theme
@@ -1024,11 +1028,29 @@ handle("activity-hours", async (_e, sinceMs) => {
 });
 handle("app-info", () => ({ version: app.getVersion(), electron: process.versions.electron }));
 
+// The first day of the week Windows uses (0 Sunday to 6 Saturday), for Week starts: Match Windows. The day picked in
+// Windows' region settings; if it cannot be read, the region's own, from the system locale; null when neither says.
+// Read once, on the window's first ask.
+let firstDayAsk = null;
+async function readFirstDay() {
+  if (process.platform === "win32") {
+    try {
+      const { stdout } = await execFileAsync(REG_EXE, ["query", "HKCU\\Control Panel\\International", "/v", "iFirstDayOfWeek"], { encoding: "utf8", windowsHide: true, timeout: 5000 });
+      const day = firstDayFromReg(stdout);
+      if (day !== null) return day;
+    } catch {
+      // not set: the region's own below
+    }
+  }
+  return firstDayFromLocale(typeof app.getSystemLocale === "function" ? app.getSystemLocale() : undefined);
+}
+handle("os-first-day", () => (firstDayAsk ||= readFirstDay().catch(() => null)));
+
 // Export and import
 
 const BACKUP_KEYS = [
   "manual", "readings", "sessions", "weights", "activeHours", "extra",
-  "language", "theme", "screens", "motion", "notifyAll", "notifyLevel", "notifyResets", "notifySpikes", "notifyExtra", "notifyNoReading", "fiveHourThreshold", "remindEvery",
+  "language", "theme", "screens", "motion", "weekStart", "notifyAll", "notifyLevel", "notifyResets", "notifySpikes", "notifyExtra", "notifyNoReading", "fiveHourThreshold", "remindEvery",
   "showExtra", "miniWindow", "codeLogs", "shortcutOn", "shortcutKeys", "reserve", "reserveRelease", "pastWeeks", "autoWeights",
 ];
 // Active hours (Settings > Plan): whole hours 0-23, start and end different, or null for the whole day.
@@ -1124,6 +1146,7 @@ function cleanBackupSettings(st) {
   if (THEMES.includes(st.theme)) next.theme = st.theme;
   if (SCREENS.includes(st.screens)) next.screens = st.screens;
   if (MOTIONS.includes(st.motion)) next.motion = st.motion;
+  if (WEEK_STARTS.includes(st.weekStart)) next.weekStart = st.weekStart;
   for (const k of BOOLEAN_KEYS) if (typeof st[k] === "boolean") next[k] = st[k];
   if (THRESHOLDS.includes(st.fiveHourThreshold)) next.fiveHourThreshold = st.fiveHourThreshold;
   if (st.remindEvery === "smart" || REMIND_HOURS.includes(st.remindEvery)) next.remindEvery = st.remindEvery;
@@ -1275,6 +1298,7 @@ function applySettings(patch) {
   }
   if ("screens" in patch) next.screens = SCREENS.includes(patch.screens) ? patch.screens : "paper";
   if ("motion" in patch) next.motion = MOTIONS.includes(patch.motion) ? patch.motion : "full";
+  if ("weekStart" in patch) next.weekStart = WEEK_STARTS.includes(patch.weekStart) ? patch.weekStart : "auto";
   if ("activeHours" in patch) next.activeHours = cleanActiveHours(patch.activeHours);
   if ("shortcutOn" in patch || "shortcutKeys" in patch) {
     // Only a combination that passes the check is kept, so the settings file never holds a bad one

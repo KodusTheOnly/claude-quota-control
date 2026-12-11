@@ -505,8 +505,8 @@ function limitsFirst(m) {
 // The lines of the week's pace chart. x is measured in days from the start of the plan's first day (weekOrigin), so
 // the seven day columns are [0,1], [1,2] ... [6,7]. The week itself runs from s0 (the time of the reset: a fraction of
 // that first day, or below 0 when the columns start the day after the reset) to span (the next reset, a week later:
-// past 7, or under it when the reset's weekday is the seventh column). The chart's axis starts at a0 (chartAxisStart:
-// the reset, or earlier when it is late in the day and its day is the first column). y is % of the weekly limit.
+// past 7, or under it when the reset's weekday is the seventh column). The chart moves it all onto the calendar week
+// (calSeries). y is % of the weekly limit.
 //   limits    each day's limit, a flat step across its column: [{ x0, x1, y, when }] (when: past, today or future). A past
 //             day's is where it began plus its recorded budget; today's is todayLimit; the days ahead follow dayEnds,
 //             as the day cards do (what today leaves over or takes moves them)
@@ -799,7 +799,7 @@ function paceSeries(m, cells = null, starts = [], locks = [], gaps = []) {
   const gapsOut = gaps
     .filter((g) => g.to > weekStart && g.from < m.now)
     .map((g) => ({ ...g, x0: toX(Math.max(g.from, weekStart)), x1: Math.min(toX(Math.min(g.to, m.now)), nowX), y0: g.w0, y1: g.w1 }));
-  return { a0: toX(chartAxisStart(weekStart)), s0, span, nowX, todayIdx, rest, limits, today, used, over, proj, lock, band, reserve, room, goal: m.g.goal, end: endLabel, usedNow: m.w.used, starts: startsOut, sessionLocks: sessionLocksOut, wait, gaps: gapsOut };
+  return { s0, span, nowX, todayIdx, rest, limits, today, used, over, proj, lock, band, reserve, room, goal: m.g.goal, end: endLabel, usedNow: m.w.used, starts: startsOut, sessionLocks: sessionLocksOut, wait, gaps: gapsOut };
 }
 
 // Saving a reading (typed in or read from Claude)
@@ -861,6 +861,7 @@ async function saveManual({ weekly, session, sessionReset, sessionResetAt, ancho
     weekly,
     session: session ?? null,
     sessionResetsAt: fiveHour && session !== null && session !== undefined ? fiveHour.resetsAt : null,
+    weeklyResetsAt: resetsAt,
   });
   render({ fresh: true });
 }
@@ -919,4 +920,248 @@ function pastWeekAt(week, x) {
     if (x <= p[i].x) return p[i - 1].y + ((p[i].y - p[i - 1].y) * (x - p[i - 1].x)) / (p[i].x - p[i - 1].x);
   }
   return p[p.length - 1].y;
+}
+
+// Calendar week (the Overview's chart, hours and day cards)
+// The chart shows the calendar week that holds now (Sunday to Saturday or Monday to Sunday, the same for everyone),
+// with each reset as a marker inside it. The week Claude counts still runs from reset to reset and fills the seven
+// columns, cut at the reset: the columns on the other side of the marker hold two weeks at once (the loop). Before
+// the reset passes this calendar week, the loop is the start of the week, up to the marker: last week's end and next
+// week's start. After it, the loop is the end of the week, from the marker: this week's start, a week back, and next
+// week's first hours. Only the display: every budget still counts from reset to reset.
+
+// The weekday the calendar week starts on: 0 (Sunday) or 1 (Monday). setting is "sun", "mon" or "auto" (or missing).
+// Auto follows the first day of the week Windows uses (osFirst, from the main process: 0 Sunday to 6 Saturday, null
+// when unknown). A week that starts on Saturday, or on any day but Monday, is shown from Sunday.
+function weekStartDay(setting = state.settings && state.settings.weekStart, osFirst = state.osFirstDay) {
+  if (setting === "sun") return 0;
+  if (setting === "mon") return 1;
+  return osFirst === 1 ? 1 : 0;
+}
+
+// When the calendar week that holds ms begins: the start (dayTurn) of the latest day on or before it that falls on
+// the first weekday
+function calWeekStart(ms, first = weekStartDay(), turn = dayTurn()) {
+  return dayStartAfter(ms, -((weekdayOf(ms, turn) - first + 7) % 7), turn);
+}
+
+// Where ms falls on the calendar week that begins at cs, in days: day k of the week is [k, k + 1), measured over that
+// day's own length (23 or 25 hours when the clock changes), so a column is always one whole day. Not wrapped: a time
+// in the week before is below 0, one in the week after 7 or more.
+function calPos(ms, cs, turn = dayTurn()) {
+  const d0 = startOfDay(ms, turn);
+  return Math.round((d0 - cs) / DAY) + (ms - d0) / (dayStartAfter(ms, 1, turn) - d0);
+}
+
+// The time at position x of the calendar week that begins at cs (calPos the other way round)
+function calTime(x, cs, turn = dayTurn()) {
+  const k = Math.floor(x);
+  const d0 = dayStartAfter(cs, k, turn);
+  return d0 + (x - k) * (dayStartAfter(cs, k + 1, turn) - d0);
+}
+
+// A line on the calendar week (points { x, y, ... } in calPos days, x never going back), cut wherever it crosses an
+// edge of a week: [{ lap, pts }], each piece moved into [0, 7]. lap 0 is the part inside the week; -1 comes from the
+// week before and 1 from the week after, drawn over the same columns (the loop). A cut point gets y on the straight
+// line between its neighbours; a point right on an edge ends one piece and starts the next. Other fields are kept.
+function wrapLine(pts) {
+  const pieces = [];
+  let cur = [];
+  for (let i = 0; i < (pts || []).length; i++) {
+    const p = pts[i];
+    const q = pts[i - 1];
+    if (q) {
+      for (let e = Math.floor(q.x / 7) * 7 + 7; e < p.x; e += 7) {
+        const cut = { x: e, y: q.y + ((p.y - q.y) * (e - q.x)) / (p.x - q.x) };
+        cur.push(cut);
+        pieces.push(cur);
+        cur = [{ ...cut }];
+      }
+    }
+    cur.push(p);
+    const next = pts[i + 1];
+    if (next && next.x > p.x && i > 0 && Math.abs(p.x / 7 - Math.round(p.x / 7)) < 1e-12) {
+      pieces.push(cur);
+      cur = [{ ...p }];
+    }
+  }
+  if (cur.length) pieces.push(cur);
+  return pieces
+    .filter((s) => s.length > 1)
+    .map((s) => {
+      const lap = Math.floor((s[0].x + s[s.length - 1].x) / 2 / 7);
+      return { lap, pts: s.map((p) => ({ ...p, x: p.x - 7 * lap })) };
+    });
+}
+
+// The resets inside the calendar week from cs to ce, oldest first: [{ at, kind, past, from, to }]. Claude can reset a
+// week early (the week given back), so a calendar week can hold more than one. They come from the readings log, where
+// the weekly number falls to about 0 (from RESET_FALL_FROM% or more to RESET_FALL_TO% or less) or, in readings that
+// keep the weekly reset time (wr), where it moves to another weekly cycle as the number goes down; and from the
+// current week itself, where it began and where it ends (resetsAt). kind is "reset" for a reset on its weekly time
+// and "early" for one before it. A reset found in the readings is placed at the reset time the reading before was
+// waiting for, or at one on the current weekly cycle, when either falls between the two readings; else where the new
+// week began (its reset time a week back, if it falls there too); else at the first reading that showed it. from and
+// to are the weekly number in the readings around it (null for a reset no reading shows: one ahead, or one with no
+// reading on each side).
+const RESET_FALL_FROM = 5;
+const RESET_FALL_TO = 1;
+const SAME_RESET = 10 * MIN;
+function weekResets(cs, ce, resetsAt, readings = [], now = Date.now()) {
+  const out = [];
+  const add = (at, kind, from = null, to = null) => {
+    if (!isMoment(at) || at < cs || at >= ce || out.some((r) => Math.abs(r.at - at) < SAME_RESET)) return;
+    out.push({ at, kind, past: at <= now, from, to });
+  };
+  const list = (readings || []).filter((r) => r && isMoment(r.at) && Number.isFinite(r.w) && r.at <= now).sort((a, b) => a.at - b.at);
+  for (let i = 1; i < list.length; i++) {
+    const q = list[i - 1];
+    const r = list[i];
+    if (r.at < cs) continue;
+    const newCycle = isMoment(q.wr) && isMoment(r.wr) && Math.abs(r.wr - q.wr) > SAME_RESET;
+    if (!((q.w >= RESET_FALL_FROM && r.w <= RESET_FALL_TO) || (newCycle && r.w < q.w))) continue;
+    const qEnd = q.to || q.at;
+    const between = (ms) => isMoment(ms) && ms > qEnd - SAME_RESET && ms <= r.at + SAME_RESET;
+    const onCycle = isMoment(resetsAt) ? resetsAt - Math.ceil((resetsAt - r.at - SAME_RESET) / WEEK) * WEEK : null;
+    if (between(q.wr)) add(q.wr, "reset", q.w, r.w);
+    else if (!isMoment(q.wr) && between(onCycle)) add(onCycle, "reset", q.w, r.w);
+    else if (isMoment(r.wr) && between(r.wr - WEEK)) add(r.wr - WEEK, "early", q.w, r.w);
+    else add(r.at, "early", q.w, r.w);
+  }
+  if (isMoment(resetsAt)) {
+    add(resetsAt - WEEK, "reset");
+    add(resetsAt, "reset");
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+
+// The calendar week that holds now, for the week ending at resetsAt:
+//   cs, ce    when it begins and ends; first its first weekday (weekStartDay), turn the hour the day turns (dayTurn)
+//   days      its seven columns: [{ i, ms, end, dow }]
+//   x         where a time falls on it (calPos), nowX where now does
+//   loop      the columns that hold two weeks, where this week's line wraps: { x0, x1, side }. side "start": the week
+//             began after the calendar week did, so its last days wrap to the start, up to the reset, over last week's
+//             end. side "end": it began in the calendar week before, so its first days wrap to the end, from the reset
+//             ahead, over next week's first hours. null when it runs from one edge to the other. Across a clock change
+//             the wrapped end can sit up to an hour from the marker: the reset keeps its time, the clock moves.
+//   resets    weekResets, each with its x
+function calendarWeek(now, resetsAt, { first = weekStartDay(), turn = dayTurn(), readings = (state.settings && state.settings.readings) || [] } = {}) {
+  const cs = calWeekStart(now, first, turn);
+  const ce = dayStartAfter(cs, 7, turn);
+  const x = (ms) => calPos(ms, cs, turn);
+  const days = [];
+  for (let i = 0; i < 7; i++) {
+    const ms = dayStartAfter(cs, i, turn);
+    days.push({ i, ms, end: dayStartAfter(cs, i + 1, turn), dow: weekdayOf(ms, turn) });
+  }
+  const xFrom = x(resetsAt - WEEK);
+  const xTo = x(resetsAt);
+  let loop = null;
+  if (xTo > 7 + 1e-9) loop = { x0: 0, x1: xTo - 7, side: "start" };
+  else if (xFrom < -1e-9) loop = { x0: xFrom + 7, x1: 7, side: "end" };
+  const resets = weekResets(cs, ce, resetsAt, readings, now).map((r) => ({ ...r, x: x(r.at) }));
+  return { cs, ce, first, turn, days, x, nowX: x(now), loop, resets };
+}
+
+// A stretch of the week (x0 to x1, in calPos days) on the calendar week: [{ x0, x1, lap }], cut at its edges and each
+// piece moved into it, as wrapLine does for a line
+function wrapSpan(x0, x1) {
+  return wrapLine([{ x: x0, y: 0 }, { x: x1, y: 0 }]).map((p) => ({ x0: p.pts[0].x, x1: p.pts[p.pts.length - 1].x, lap: p.lap }));
+}
+
+// Last week's line on the calendar week, when this week began inside it (loop on the "start" side): from the left edge
+// to the reset at from, from the readings log. [{ x, y }] in calPos days, or null when there is none. It comes in at the
+// left edge with the reading that was standing then, and holds its last number up to the reset.
+function prevWeekLine(readings, cal, from) {
+  if (!cal.loop || cal.loop.side !== "start") return null;
+  const list = (readings || []).filter((r) => r && isMoment(r.at) && Number.isFinite(r.w) && r.at < from).sort((a, b) => a.at - b.at);
+  const pts = [];
+  let standing = null;
+  for (const r of list) {
+    const end = isMoment(r.to) && r.to > r.at ? Math.min(r.to, from) : null;
+    if ((end ?? r.at) < cal.cs) {
+      standing = r;
+      continue;
+    }
+    if (!pts.length && r.at > cal.cs && standing) pts.push({ x: 0, y: standing.w });
+    pts.push({ x: r.at < cal.cs ? 0 : cal.x(r.at), y: r.w });
+    if (end !== null) pts.push({ x: cal.x(end), y: r.w });
+  }
+  if (!pts.length && standing) pts.push({ x: 0, y: standing.w });
+  const xFrom = cal.x(from);
+  if (pts.length && pts[pts.length - 1].x < xFrom) pts.push({ x: xFrom, y: pts[pts.length - 1].y });
+  return pts.length > 1 ? pts : null;
+}
+
+// The seven day cards of the calendar week (calendarWeek), in order: [{ c, ms, end, dow, i, lap, other, reset }].
+// Every weekday is in the week's plan (m.week) once, so each card shows its weekday's day of the plan (i). lap is 0 when
+// that day is the card's own date; 1 when it is next week's (a card at the start of the calendar week, before the reset
+// that began this week) and -1 when it is last week's (a card at the end, after the reset ahead). Then the card's own
+// date is another week's: other is { kind: "prev", spent, budget, level } (the week before, from its record: null
+// figures when it has none) or { kind: "next", weight } (the week after: only its plan). reset is the first reset in the
+// card's day, { at, f, kind } (f: how far into the day it falls, 0 to 1), or null.
+function calendarDays(m, cal, w = weights()) {
+  const byDow = new Map((m.week || []).map((d, i) => [d.dow, i]));
+  return cal.days.map((c) => {
+    const i = byDow.has(c.dow) ? byDow.get(c.dow) : null;
+    const d = i === null ? null : m.week[i];
+    const lap = d ? Math.round((startOfDay(d.ms) - c.ms) / WEEK) : 0;
+    const r = cal.resets.find((x) => x.at >= c.ms && x.at < c.end);
+    const reset = r ? { at: r.at, f: (r.at - c.ms) / (c.end - c.ms), kind: r.kind } : null;
+    let other = null;
+    if (lap === 1) {
+      const rec = m.days && m.days[dayKey(c.ms)];
+      const spent = rec && Number.isFinite(rec.spent) ? rec.spent : null;
+      const budget = rec && Number.isFinite(rec.budget) ? rec.budget : null;
+      const ratio = spent === null || budget === null ? null : budget > 0 ? spent / budget : spent > 0 ? 2 : 0;
+      other = { kind: "prev", spent, budget, level: ratio === null ? null : levelFromRatio(ratio) };
+    } else if (lap === -1) other = { kind: "next", weight: w[c.dow] };
+    return { c: c.i, ms: c.ms, end: c.end, dow: c.dow, i, lap, other, reset };
+  });
+}
+
+// One point of the week's line on the calendar week: x moved by a week into the columns when it falls past them
+function wrapX(x) {
+  return x > 7 + 1e-9 ? x - 7 : x < -1e-9 ? x + 7 : x;
+}
+
+// From the plan's x (days from the first day of this week's plan, weekOrigin: paceSeries) to the calendar week's
+// (calPos). Each day keeps its place in its column; a clock change moves the hours of that day by its own length.
+function planToCal(first, cal) {
+  const starts = new Map();
+  return (x) => {
+    const k = Math.floor(x);
+    let d0 = starts.get(k);
+    if (d0 === undefined) starts.set(k, (d0 = dayStartAfter(first, k, cal.turn)));
+    return calPos(d0 + (x - k) * DAY, cal.cs, cal.turn);
+  };
+}
+
+// The pace chart's lines (paceSeries) with every x on the calendar week (cx: planToCal), not yet cut at its edges.
+// shift is how many columns the plan's days moved: the plan's day k is the calendar's column k + shift.
+function calSeries(s, cx) {
+  const pt = (p) => ({ ...p, x: cx(p.x) });
+  const pts = (a) => a && a.map(pt);
+  const span = (o) => o && { ...o, x0: cx(o.x0), x1: cx(o.x1) };
+  return {
+    ...s,
+    shift: Math.round(cx(0)),
+    s0: cx(s.s0),
+    span: cx(s.span),
+    nowX: cx(s.nowX),
+    rest: s.rest.map(span),
+    limits: s.limits.map(span),
+    today: s.today && { ...s.today, pts: pts(s.today.pts), short: pts(s.today.short) },
+    used: pts(s.used),
+    over: s.over.map(pts),
+    proj: pts(s.proj),
+    lock: pts(s.lock),
+    band: span(s.band),
+    reserve: pts(s.reserve),
+    room: span(s.room),
+    starts: s.starts.map(pt),
+    sessionLocks: (s.sessionLocks || []).map((l) => ({ ...l, x: cx(l.x), xFrom: cx(l.xFrom), xUntil: cx(l.xUntil) })),
+    wait: span(s.wait),
+    gaps: (s.gaps || []).map(span),
+  };
 }

@@ -121,6 +121,11 @@ bindChoice($("motion"), async (value) => {
   applyTheme();
   render();
 });
+bindChoice($("weekStart"), async (value) => {
+  state.settings = await api.setSettings({ weekStart: value });
+  setChoice($("weekStart"), value);
+  render();
+});
 bindChoice($("screens"), async (value) => {
   state.settings = await api.setSettings({ screens: value });
   setChoice($("screens"), value);
@@ -393,6 +398,7 @@ function bindSettings() {
   setChoice($("theme"), s.theme || "dark");
   setChoice($("screens"), ["crt", "amber", "green"].includes(s.screens) ? s.screens : "paper");
   setChoice($("motion"), ["subtle", "off"].includes(s.motion) ? s.motion : "full");
+  setChoice($("weekStart"), ["sun", "mon"].includes(s.weekStart) ? s.weekStart : "auto");
   const anchor = (s.manual && s.manual.anchor) || (autoSource() && autoSource().data.weekly.resetsAt);
   if (anchor && document.activeElement !== $("aReset")) $("aReset").value = toLocalInput(nextReset(anchor));
   $("anchorForm").classList.toggle("hidden", !needsAnchorForm(s));

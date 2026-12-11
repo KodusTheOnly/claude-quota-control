@@ -21,6 +21,7 @@ const state = {
   view: "panel",
   range: 14,
   syncMsg: null,
+  osFirstDay: null, // the first day of the week Windows uses (0 Sunday to 6 Saturday), for Week starts: Match Windows
 };
 
 // Formatting
@@ -86,16 +87,6 @@ function weekOrigin(weekStart, a = activeHours()) {
   const head = activeHoursBetween(weekStart, next, a);
   const tail = activeHoursBetween(startOfDay(end, turn), end, a);
   return tail > head + 1e-9 ? next : startOfDay(weekStart, turn);
-}
-// Where the week chart's axis starts (the hours and the day columns too): at the reset, so the hours before it take no
-// room. When the reset's day is the first column, it keeps at least 16 hours, so its card stays readable: with a reset
-// later than 08:00 the axis starts at 08:00 that day, and the hours from there to the reset are shaded as "not this week".
-// When the columns start the next day (weekOrigin), the hours after the reset are a narrow stretch and the axis starts at the reset.
-const CHART_FIRST_DAY_MIN = 16 * HOUR;
-function chartAxisStart(weekStart) {
-  const first = weekOrigin(weekStart);
-  if (first > weekStart) return weekStart;
-  return Math.min(weekStart, first + DAY - CHART_FIRST_DAY_MIN);
 }
 function fmtDur(ms) {
   if (ms <= 0) return t("dur.now");
@@ -612,19 +603,23 @@ function logReading(reading) {
   return run;
 }
 
-async function writeReading({ at, weekly, session, sessionResetsAt }) {
+async function writeReading({ at, weekly, session, sessionResetsAt, weeklyResetsAt }) {
   const list = [...((state.settings && state.settings.readings) || [])];
   const last = list[list.length - 1];
   // Same reading, or one older than the last one saved (the collector's file read again at start): nothing new
   if (last && at <= (last.to || last.at)) return;
   const s = session ?? null;
   const sr = sessionResetsAt ?? null;
+  // The weekly reset time the reading waits for (wr): where it moves to another weekly cycle, the week was reset
+  // (the chart's markers, weekResets in compute.js). Readings saved before it was kept have none.
+  const wr = isMoment(weeklyResetsAt) ? weeklyResetsAt : null;
   const sameWindow = last && (last.sr === sr || (last.sr != null && sr != null && Math.abs(last.sr - sr) < 10 * MIN));
-  if (last && at > last.at && last.w === weekly && last.s === s && sameWindow) {
+  const sameCycle = last && (last.wr == null || wr === null || Math.abs(last.wr - wr) < 10 * MIN);
+  if (last && at > last.at && last.w === weekly && last.s === s && sameWindow && sameCycle) {
     if ((last.to || last.at) >= at) return;
-    list[list.length - 1] = { ...last, to: at };
+    list[list.length - 1] = { ...last, to: at, wr: last.wr ?? wr };
   } else {
-    list.push({ at, w: weekly, s, sr });
+    list.push({ at, w: weekly, s, sr, wr });
   }
   while (list.length > READINGS_CAP) list.shift();
   const sessions = upsertSession([...((state.settings && state.settings.sessions) || [])], sessionResetsAt, session);

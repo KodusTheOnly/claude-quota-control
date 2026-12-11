@@ -11,14 +11,15 @@ function dayLabel(ms) {
   return { nm: shortWeekday(date), date: date.toLocaleDateString(locale, { month: "short", day: "numeric" }), dayNum: date.toLocaleDateString(locale, { day: "numeric" }) };
 }
 
-// The footer of the graph: seven columns, one per calendar day (the one that holds the reset narrower), each exactly under its part of the chart.
-// A column has three rows: name and date, the day's % with its level shape and its tag, the budget bar.
-// A day with no reading says why (no data, off, a plan other than Normal) between the % and the bar.
+// The footer of the graph: seven equal columns, the days of the calendar week (Settings > Display > Week starts), each
+// exactly under its part of the chart. A column has three rows: name and date, the day's % with its level shape and its
+// tag, the budget bar. A day with no reading says why (no data, off, a plan other than Normal) between the % and the bar.
 // A day ahead has nothing to measure yet: no %, no bar. It shows its budget and where the week should stand at its end.
 // When today went past its own budget, the days ahead show the smaller budget that leaves them, and how much they lost.
-// The week starts and ends mid-day, at the reset, so the reset's weekday is in it twice. The day column goes to its larger
-// part (weekOrigin in core.js); the chart and the hours also run over the smaller one (the last hours before the reset,
-// or the first ones after it), and the days leave that stretch empty.
+// Each column shows its weekday's day of this week's plan (calendarDays in compute.js). On the other side of the reset
+// (the loop) that day is another week's date, so the column shows both: on top the part that already happened (last
+// week's use, or this week's first days), and under a dashed line the one ahead ("↺ Dec 13 · Light"). The column that
+// holds a reset marks where it falls.
 function buildDays() {
   const box = $("days");
   if (box.firstChild) return;
@@ -43,13 +44,17 @@ function buildDays() {
     const bud = node("span", "bd");
     bg.append(bar, bud);
     const wt = node("span", "wt");
-    b.append(nm, pr, sx, bg, wt);
-    // Days that already passed are a record, not a plan: only today and the days ahead open the plan menu
+    const lp = node("span", "lp hidden");
+    b.append(nm, pr, sx, bg, wt, lp);
+    // Days that already passed are a record, not a plan: only today and the days ahead open the plan menu. plan is the
+    // index in the week's plan of the day this column shows (set at each render).
+    const entry = { b, nameB, date, num, lv, pr, sx, bg, bar, bud, wt, lp, plan: null };
     b.addEventListener("click", () => {
-      if (lastM && lastM.week[i].when !== "past") openPlanMenu(i, b);
+      const d = lastM && entry.plan !== null ? lastM.week[entry.plan] : null;
+      if (d && d.when !== "past") openPlanMenu(entry.plan, b);
     });
     box.appendChild(b);
-    DAYS.push({ b, nameB, date, num, lv, pr, sx, bg, bar, bud, wt });
+    DAYS.push(entry);
   }
 }
 
@@ -238,21 +243,8 @@ function renderWeek(m, fresh = false) {
 
   renderPaceChart(m);
   const s = chartInput.series;
-  // The axis runs from a0 (the reset, or earlier when it is late in the day) to the next reset, in days. The seven days
-  // cover x 0 to 7 of it, cut to the axis: the first column holds only its part on the axis, and the last one ends at the
-  // reset when the reset's weekday is the seventh column (weekOrigin). The stretch of the axis with no day, before the
-  // first column or after the seventh, stays empty, as in the chart, and says where the reset is.
-  const gridBox = $("days").parentElement;
-  const c0 = Math.max(s.a0, 0);
-  const c1 = Math.min(s.span, 7);
-  const ax = Math.max(s.span - s.a0, 1);
-  const lead = c0 - s.a0 > 1e-6;
-  gridBox.style.setProperty("--ax", ax.toFixed(3));
-  gridBox.style.setProperty("--dl", (c0 - s.a0).toFixed(3));
-  gridBox.style.setProperty("--dw", (c1 - c0).toFixed(3));
-  gridBox.style.setProperty("--ew", (lead ? c0 - s.a0 : Math.max(ax - (c1 - s.a0), 0)).toFixed(3));
-  $("daysEnd").classList.toggle("atstart", lead);
-  $("days").style.gridTemplateColumns = `minmax(0, ${(1 - c0).toFixed(3)}fr) repeat(5, minmax(0, 1fr)) minmax(0, ${(c1 - 6).toFixed(3)}fr)`;
+  // The day columns are the calendar week's, the same seven as the chart's and the hours'
+  $("days").parentElement.style.setProperty("--ax", "7");
   // The legend only explains what the chart shows this week and does not name on its own: the used, daily limit and
   // projection lines carry their names, and the goal is the top of the scale (100%)
   const weekColor = m.endRoom ? cssVar("--crt-accent") : cssVar(`--${["free", "moderate", "tight", "pause"][m.lv.week ?? 0]}`);
@@ -273,6 +265,8 @@ function renderWeek(m, fresh = false) {
     ...(s.reserve ? [["chart.legReserve", cssVar("--crt-accent"), ""]] : []),
     ...(s.starts.length ? [["chart.legStart", legMuted, "tick"]] : []),
     ...(activeHours() ? [["chart.legActive", cssVar("--crt-accent"), "active"]] : []),
+    ...(chartInput.prev ? [["chart.legPrev", cssVar("--crt-prev"), ""]] : []),
+    ...(chartInput.cal.loop ? [[chartInput.cal.loop.side === "start" ? "chart.legLoopNext" : "chart.legLoopPrev", cssVar("--crt-accent"), "loop"]] : []),
   ];
   $("paceLeg").replaceChildren(
     ...legend.map(([key, color, style]) => {
@@ -282,6 +276,7 @@ function renderWeek(m, fresh = false) {
       if (style === "tick") Object.assign(line.style, { width: "0", height: "1em", borderTop: "0", borderLeft: `2px solid ${legMuted}`, marginRight: ".7em" }); // a short vertical tick, as on the chart
       else if (style === "range") Object.assign(line.style, { borderTopWidth: "7px", opacity: ".35" }); // the fan's fill
       else if (style === "active") Object.assign(line.style, { borderTopWidth: "3px", opacity: ".75" }); // the bar under the HRS strip
+      else if (style === "loop") Object.assign(line.style, { height: ".8em", borderTop: "0", background: color, opacity: ".18" }); // the loop's tint
       else if (style === "dots") Object.assign(line.style, { height: ".8em", borderTop: "0", background: `radial-gradient(${color} 1px, transparent 1.5px) 0 0 / 4px 4px`, opacity: ".8" }); // the no-reading dots
       else if (style === "bars") Object.assign(line.style, { width: ".5em", height: "1em", borderTop: "0", borderLeft: "0", background: `linear-gradient(${color}, ${color}) center / 2px 100% no-repeat, linear-gradient(${color}, ${color}) top / 100% 1.5px no-repeat, linear-gradient(${color}, ${color}) bottom / 100% 1.5px no-repeat`, opacity: ".7", marginRight: ".6em" }); // a bar of where the line could be
       else if (style === "dot") Object.assign(line.style, { width: ".8em", height: ".8em", borderTop: "0", borderRadius: "50%", background: color }); // the padlock's circle
@@ -293,86 +288,153 @@ function renderWeek(m, fresh = false) {
   );
   $("planSum").textContent = planSummary(m).join(" · ");
   setTip($("planSum"), "plain", t("plan.label"));
-  $("daysEndText").textContent = `${shortWeekday(new Date(m.w.resetsAt))} ${fmtTime(m.w.resetsAt)}`;
   $("wResets").textContent = t("chart.resets", { when: `${shortWeekday(new Date(m.w.resetsAt))} ${fmtTime(m.w.resetsAt)}` });
 
   // Where the week should stand at the end of each day ahead (dayEnds): the chart draws the same steps
   const ends = dayEnds(m);
-  const resetDow = weekdayOf(m.w.resetsAt); // the day column of the reset's weekday says when the reset is
-  m.week.forEach((d, i) => {
-    const r = DAYS[i];
-    const { nm, date, dayNum } = dayLabel(d.ms);
-    const ahead = d.when === "future";
-    const known = d.ratio !== null && (d.kind === "past" || d.kind === "today");
-    // A day with a reading shows its level color; a planned or off day is dimmer
-    // A day ahead on the Normal plan shows only its bar: the footer already says "Normal ×N"
-    const plain = !known && !d.isToday && d.kind === "future" && d.name === "normal";
-    r.b.className = `day ${known ? "live" : "idle"}${d.isToday ? " today" : ""}${d.when === "past" ? " locked" : ""}${plain ? " plain" : ""}${ahead ? " ahead" : ""}`;
-    setLevelClass(r.b, known ? d.level : null);
-    r.nameB.textContent = nm;
-    r.date.textContent = ahead ? dayNum : date; // the month is already on the days before it
-    // The reset is the chart's left edge now, so the first day needs no tag for it (its title and label still say it)
-    // Today has no tag (the column is lit from the chart down); its budget sits on the % line instead of under the bar
-    (d.isToday ? r.pr : r.bg).append(r.bud);
-    // Today off: no ratio, so the number is what was used (a share of the week); other days off keep the dash
-    const onReserve = d.isToday && m.reserveMode; // today on the reserve: what was used, as on an Off day
-    const shownNum = known ? `${r0(d.ratio * 100)}%` : (d.kind === "off" || onReserve) && d.isToday ? offDayNumber(d.spent) : "–";
-    r.num.textContent = shownNum;
-    // The level shape next to the %, or why there is none
-    const stateKey = onReserve ? "day.reserve" : d.idle ? "day.idle" : d.kind === "off" ? "day.off" : d.kind === "future" ? `plan.${d.name}` : "day.noData";
-    r.lv.classList.toggle("hidden", !known);
-    if (known) paintLevel(r.lv, d.level);
-    // A plain Normal day ahead hides its word: the footer says "Normal ×N"
-    r.sx.textContent = known ? "" : t(stateKey);
-    r.sx.classList.toggle("hidden", known || plain);
-    // The day's budget bar (the white mark is the budget). A past day's figures, "9% of 17%", are only in its title and
-    // label: the % and the bar already show them. Today and a planned day say the budget they have, "▲14%" (the wide
-    // week adds the word "budget"); a plain Normal day ahead says nothing. All are % of the week.
-    const fig = d.when === "past" ? pastDayFigures(d) : null;
-    let figPhrase = "";
-    r.bg.classList.toggle("hidden", fig ? false : !d.budget);
-    r.bar.classList.toggle("hidden", Boolean(fig) && fig.budget === null); // no budget recorded: nothing to measure the bar against
-    setLevelClass(r.bar, known ? d.level : null);
-    budgetBar(r.bar, known ? d.ratio : 0);
-    if (fig) {
-      figPhrase = fig.budget === null ? t("day.usedOnlyAria", { used: fig.used }) : t("day.budgetUsedAria", { budget: fig.budget, used: fig.used });
-      r.bud.replaceChildren();
-    } else {
-      r.bud.replaceChildren();
-      if (d.budget) r.bud.append("▲", node("i", "bdw", ` ${t("day.budgetWord")} `), `${r0(d.budget)}%`);
+  const w = weights();
+  for (const c of calendarDays(m, chartInput.cal, w)) {
+    const r = DAYS[c.c];
+    const i = c.i;
+    const d = i === null ? null : m.week[i];
+    r.plan = d ? i : null;
+    if (!d) continue; // every weekday is in the plan, so never
+    // On top: last week's own day when this column is before the reset that began this week (the loop at the start);
+    // otherwise this week's day, a little fainter when its date is last week's (the loop at the end)
+    const last = c.other && c.other.kind === "prev" ? c.other : null;
+    const next = c.other && c.other.kind === "next" ? c.other : null;
+    let label;
+    if (last) label = fillLastWeekDay(r, last, c.ms, Boolean(c.reset));
+    else label = fillDay(r, d, i, m, ends);
+    r.b.classList.toggle("ow", Boolean(next));
+    // Under the dashed line, the day ahead on this column: this week's (after last week's) or next week's
+    let loopPhrase = "";
+    if (last) {
+      const when = dayLabel(d.ms).date;
+      // A Normal day says only its budget, as the cards ahead do: the footer already says "Normal ×N"
+      r.lp.replaceChildren(node("span", "", `↺ ${when}`), ...(d.name !== "normal" || !d.budget ? [node("span", "", t(`plan.${d.name}`))] : []), ...(d.budget ? [node("span", "", `▲${r0(d.budget)}%`)] : []));
+      loopPhrase = `, ${t("day.thisWeekAria", { date: when, plan: t(`plan.${d.name}`) })}${d.budget ? `, ${t("day.budgetAria", { pct: r0(d.budget) })}` : ""}`;
+    } else if (next) {
+      const when = c.reset ? `${dayLabel(c.ms).date} ${fmtTime(c.reset.at)}` : dayLabel(c.ms).date;
+      const plan = t(`plan.${WEIGHT_NAME[next.weight] || "normal"}`);
+      r.lp.replaceChildren(node("span", "", `↺ ${when}`), node("span", "", plan));
+      loopPhrase = `, ${t("day.nextWeekAria", { date: when, plan })}`;
     }
-    // A day ahead that today's use made smaller says by how much: "▲12% ▼2" (whole points, as shown)
-    const lost = ahead && d.planned !== null ? r0(d.planned) - r0(d.budget) : 0;
-    if (lost >= 1) r.bud.append(node("i", "bdl", ` ▼${lost}`));
-    const lostPhrase = lost >= 1 ? `, ${t("day.lostAria", { pct: lost })}` : "";
-    let weekPhrase = "";
-    if (ahead && d.budget > 0) {
-      r.wt.replaceChildren(node("i", "wtw", `${t("day.weekWord")} `), `→ ${r0(ends[i])}%`);
-      weekPhrase = `, ${t("day.weekToAria", { pct: r0(ends[i]) })}`;
-    } else r.wt.replaceChildren();
-    r.wt.classList.toggle("hidden", !weekPhrase);
-    if (d.when === "past") {
-      r.b.setAttribute("aria-disabled", "true");
-      r.b.removeAttribute("aria-haspopup");
-    } else {
+    r.lp.classList.toggle("hidden", !loopPhrase);
+    if (!loopPhrase) r.lp.replaceChildren();
+    // The column that holds a reset: a dashed line where it falls, and the time in the label
+    r.b.classList.toggle("rs", Boolean(c.reset));
+    if (c.reset) r.b.style.setProperty("--rf", c.reset.f.toFixed(4));
+    else r.b.style.removeProperty("--rf");
+    const resetPhrase = c.reset ? `, ${t(c.reset.kind === "early" ? "day.resetEarly" : "day.reset")} ${fmtTime(c.reset.at)}` : "";
+    // The plan menu is for this week's day: a column whose top is last week's still opens it when that day is ahead
+    const opens = d.when !== "past";
+    r.b.classList.toggle("locked", !opens);
+    if (opens) {
       r.b.removeAttribute("aria-disabled");
       r.b.setAttribute("aria-haspopup", "dialog");
+    } else {
+      r.b.setAttribute("aria-disabled", "true");
+      r.b.removeAttribute("aria-haspopup");
     }
-    const status = known ? `${lvName(d.level)}, ${t(isOverBudget(d.ratio) ? "day.over" : "day.within")}` : d.idle ? t("day.idle") : d.kind === "off" ? t("day.off") : d.kind === "future" ? t(`plan.${d.name}`) : t("day.noData");
-    r.b.setAttribute("aria-label", `${nm} ${date}, ${t(`plan.${d.name}`)}, ${shownNum}, ${status}${d.dow === resetDow ? `, ${t("day.reset")} ${fmtTime(m.w.resetsAt)}` : ""}${fig ? `, ${figPhrase}` : d.budget ? `, ${t("day.budgetAria", { pct: r0(d.budget) })}` : ""}${lostPhrase}${weekPhrase}${d.isToday ? `, ${t("day.today")}` : ""}`);
+    r.b.setAttribute("aria-label", `${label.head}${resetPhrase}${label.tail}${loopPhrase}`);
     setTip(r.b, "plain", r.b.getAttribute("aria-label")); // the narrow columns hide the date and the level word; hover shows them
-  });
-
-  // The frame around today runs from the top of the chart down through the hours and the day column. Today can also be
-  // in the stretch with no day column (the hours after the reset, or the week's last hours): the frame marks it there too.
-  const tl = Math.max(s.todayIdx, s.a0);
-  const tr = Math.min(s.todayIdx + 1, s.span);
-  $("todayBox").classList.toggle("hidden", !(tr > tl));
-  if (tr > tl) {
-    // Where today's column starts on the axis and how wide it is, in days (the first day starts where the axis does)
-    $("todayBox").style.setProperty("--tl", (tl - s.a0).toFixed(3));
-    $("todayBox").style.setProperty("--tw", (tr - tl).toFixed(3));
   }
+
+  // The frame around today runs from the top of the chart down through the hours and the day column
+  const col = Math.floor(chartInput.series.nowX);
+  $("todayBox").classList.toggle("hidden", !(col >= 0 && col < 7));
+  $("todayBox").style.setProperty("--tl", String(col));
+  $("todayBox").style.setProperty("--tw", "1");
+}
+
+// One column showing this week's day d (plan index i). Returns the parts of its label: head (the day, its plan, its
+// number and state) and tail (its budget, what it lost, where the week goes, today), with the reset put between them.
+function fillDay(r, d, i, m, ends) {
+  const { nm, date, dayNum } = dayLabel(d.ms);
+  const ahead = d.when === "future";
+  const known = d.ratio !== null && (d.kind === "past" || d.kind === "today");
+  // A day with a reading shows its level color; a planned or off day is dimmer
+  // A day ahead on the Normal plan shows only its bar: the footer already says "Normal ×N"
+  const plain = !known && !d.isToday && d.kind === "future" && d.name === "normal";
+  r.b.className = `day ${known ? "live" : "idle"}${d.isToday ? " today" : ""}${plain ? " plain" : ""}${ahead ? " ahead" : ""}`;
+  setLevelClass(r.b, known ? d.level : null);
+  r.nameB.textContent = nm;
+  r.date.textContent = ahead ? dayNum : date; // the month is already on the days before it
+  // Today has no tag (the column is lit from the chart down); its budget sits on the % line instead of under the bar
+  (d.isToday ? r.pr : r.bg).append(r.bud);
+  // Today off: no ratio, so the number is what was used (a share of the week); other days off keep the dash
+  const onReserve = d.isToday && m.reserveMode; // today on the reserve: what was used, as on an Off day
+  const shownNum = known ? `${r0(d.ratio * 100)}%` : (d.kind === "off" || onReserve) && d.isToday ? offDayNumber(d.spent) : "–";
+  r.num.textContent = shownNum;
+  // The level shape next to the %, or why there is none
+  const stateKey = onReserve ? "day.reserve" : d.idle ? "day.idle" : d.kind === "off" ? "day.off" : d.kind === "future" ? `plan.${d.name}` : "day.noData";
+  r.lv.classList.toggle("hidden", !known);
+  if (known) paintLevel(r.lv, d.level);
+  // A plain Normal day ahead hides its word: the footer says "Normal ×N"
+  r.sx.textContent = known ? "" : t(stateKey);
+  r.sx.classList.toggle("hidden", known || plain);
+  // The day's budget bar (the white mark is the budget). A past day's figures, "9% of 17%", are only in its title and
+  // label: the % and the bar already show them. Today and a planned day say the budget they have, "▲14%" (the wide
+  // week adds the word "budget"); a plain Normal day ahead says nothing. All are % of the week.
+  const fig = d.when === "past" ? pastDayFigures(d) : null;
+  let figPhrase = "";
+  r.bg.classList.toggle("hidden", fig ? false : !d.budget);
+  r.bar.classList.toggle("hidden", Boolean(fig) && fig.budget === null); // no budget recorded: nothing to measure the bar against
+  setLevelClass(r.bar, known ? d.level : null);
+  budgetBar(r.bar, known ? d.ratio : 0);
+  if (fig) {
+    figPhrase = fig.budget === null ? t("day.usedOnlyAria", { used: fig.used }) : t("day.budgetUsedAria", { budget: fig.budget, used: fig.used });
+    r.bud.replaceChildren();
+  } else {
+    r.bud.replaceChildren();
+    if (d.budget) r.bud.append("▲", node("i", "bdw", ` ${t("day.budgetWord")} `), `${r0(d.budget)}%`);
+  }
+  // A day ahead that today's use made smaller says by how much: "▲12% ▼2" (whole points, as shown)
+  const lost = ahead && d.planned !== null ? r0(d.planned) - r0(d.budget) : 0;
+  if (lost >= 1) r.bud.append(node("i", "bdl", ` ▼${lost}`));
+  const lostPhrase = lost >= 1 ? `, ${t("day.lostAria", { pct: lost })}` : "";
+  let weekPhrase = "";
+  if (ahead && d.budget > 0) {
+    r.wt.replaceChildren(node("i", "wtw", `${t("day.weekWord")} `), `→ ${r0(ends[i])}%`);
+    weekPhrase = `, ${t("day.weekToAria", { pct: r0(ends[i]) })}`;
+  } else r.wt.replaceChildren();
+  r.wt.classList.toggle("hidden", !weekPhrase);
+  const status = known ? `${lvName(d.level)}, ${t(isOverBudget(d.ratio) ? "day.over" : "day.within")}` : d.idle ? t("day.idle") : d.kind === "off" ? t("day.off") : d.kind === "future" ? t(`plan.${d.name}`) : t("day.noData");
+  return {
+    head: `${nm} ${date}, ${t(`plan.${d.name}`)}, ${shownNum}, ${status}`,
+    tail: `${fig ? `, ${figPhrase}` : d.budget ? `, ${t("day.budgetAria", { pct: r0(d.budget) })}` : ""}${lostPhrase}${weekPhrase}${d.isToday ? `, ${t("day.today")}` : ""}`,
+  };
+}
+
+// One column showing last week's day on its own date (ms), from its record: { spent, budget, level } (null figures when
+// it has none). It is a record, as a past day of this week: its %, its level shape and its bar. shared: the reset falls
+// in this day, so its record also holds this week's first hours and the label does not call it last week's.
+function fillLastWeekDay(r, o, ms, shared = false) {
+  const { nm, date } = dayLabel(ms);
+  const known = o.level !== null;
+  r.b.className = `day ${known ? "live" : "idle"}`;
+  setLevelClass(r.b, known ? o.level : null);
+  r.nameB.textContent = nm;
+  r.date.textContent = date;
+  r.bg.append(r.bud);
+  const ratio = known ? (o.budget > 0 ? o.spent / o.budget : o.spent > 0 ? 2 : 0) : null;
+  const shownNum = known ? `${r0(ratio * 100)}%` : "–";
+  r.num.textContent = shownNum;
+  r.lv.classList.toggle("hidden", !known);
+  if (known) paintLevel(r.lv, o.level);
+  r.sx.textContent = known ? "" : t("day.noData");
+  r.sx.classList.toggle("hidden", known);
+  r.bg.classList.toggle("hidden", !known);
+  r.bar.classList.toggle("hidden", !known);
+  setLevelClass(r.bar, known ? o.level : null);
+  budgetBar(r.bar, known ? ratio : 0);
+  r.bud.replaceChildren();
+  r.wt.replaceChildren();
+  r.wt.classList.add("hidden");
+  const figs = known ? `, ${t("day.budgetUsedAria", { budget: r0(o.budget), used: r0(o.spent) })}` : "";
+  const status = known ? `${lvName(o.level)}, ${t(isOverBudget(ratio) ? "day.over" : "day.within")}` : t("day.noData");
+  return { head: `${shared ? `${nm} ${date}` : t("day.lastWeekAria", { date: `${nm} ${date}` })}, ${shownNum}, ${status}`, tail: figs };
 }
 
 // The pace: what the week is doing per day against what still fits, in three zones. Slow under 85% of what fits, on pace

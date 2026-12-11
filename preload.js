@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld("quota", {
   shortcutStatus: () => ipcRenderer.invoke("shortcut-status"),
   toast: (payload) => ipcRenderer.send("toast", payload),
   appInfo: () => ipcRenderer.invoke("app-info"),
+  osFirstDay: () => ipcRenderer.invoke("os-first-day"),
   checkUpdate: () => ipcRenderer.invoke("check-update"),
   installUpdate: () => ipcRenderer.invoke("install-update"),
   onUpdateProgress: (callback) => ipcRenderer.on("update-progress", (_e, pct) => callback(pct)),

@@ -39,38 +39,72 @@ function renderHours(m) {
   }).catch(() => {});
 }
 
+// Last week's placed usage, for the strip's loop when this week began inside the calendar week (no Claude Code
+// activity: it is fetched for this week only, so the hours follow the readings and the active hours)
+let prevHoursMemo = null;
+function prevHoursUsage(m) {
+  if (prevHoursMemo && prevHoursMemo.m === m) return prevHoursMemo.res;
+  const weekStart = m.w.resetsAt - WEEK;
+  const res = hourlyUsage({ readings: state.settings.readings || [], activity: NO_ACTIVITY, weekStart: weekStart - WEEK, now: weekStart, active: (from, to) => activeHoursBetween(from, to) * HOUR });
+  prevHoursMemo = { m, res };
+  return res;
+}
+
 function drawHours() {
   const m = hoursM;
   const box = $("hcells");
   if (!m || !box.clientWidth) return;
   const weekStart = m.w.resetsAt - WEEK;
   const { cells, left } = hoursUsageFor(m);
-  // Same axis as the chart and the day columns: from chartAxisStart (the reset, or earlier when it is late in the day)
-  // to the next reset. Hours before the reset get no cell.
-  const axisStart = chartAxisStart(weekStart);
-  const axisEnd = m.w.resetsAt;
-  const axisLen = axisEnd - axisStart;
-  const step = box.clientWidth / (axisLen / HOUR) >= 4 ? 1 : 3;
+  // Same axis as the chart and the day cards: the calendar week, seven columns from its first day. This week's hours
+  // that fall outside it wrap around into the loop (the chart's wrapX), where they are last week's dates (fainter).
+  // When this week began inside the calendar week, the loop holds last week's own hours instead: this week's hours
+  // there are still ahead and empty.
+  const cal = chartInput && chartInput.m === m ? chartInput.cal : calendarWeek(m.now, m.w.resetsAt);
+  const edge = cal.loop && cal.loop.side === "start" ? cal.ce : cal.cs; // where the week wraps, in time
+  const pos = (ms) => wrapX(calPos(ms, cal.cs, cal.turn));
+  // A block never straddles the wrap (blocks are cut there), so its width is the same on either side of it
+  const place = (c, from, to) => {
+    const x0 = pos(from);
+    const x1 = x0 + calPos(to, cal.cs, cal.turn) - calPos(from, cal.cs, cal.turn);
+    c.style.left = `${((x0 / 7) * 100).toFixed(3)}%`;
+    c.style.width = `${(((x1 - x0) / 7) * 100).toFixed(3)}%`;
+  };
+  const step = box.clientWidth / (7 * 24) >= 4 ? 1 : 3;
 
-  const blocks = [];
-  for (let t0 = hourBlockStart(weekStart, step); t0 < axisEnd; ) {
+  // The blocks of hours, cut where the week wraps (a 3-hour block can straddle it when the day turns at 05:00)
+  const blockOf = (src, t0, from, to, prev) => {
     let v = 0;
     let exact = true;
     let covered = false;
     let blind = true;
     for (let k = 0; k < step; k++) {
-      const c = cells.get(t0 + k * HOUR);
+      const c = src.get(t0 + k * HOUR);
       if (!c || !c.blind) blind = false;
       if (!c) continue;
       v += c.v;
       covered = covered || c.covered;
       if (c.v > 0 && !c.exact) exact = false;
     }
-    blocks.push({ t0, v, exact, covered, blind });
-    const d = new Date(t0);
-    d.setHours(d.getHours() + step);
-    t0 = d.getTime();
-  }
+    return { t0, from, to, v, exact, covered, blind, prev };
+  };
+  const blocks = [];
+  const walk = (src, start, end, prev, keep) => {
+    for (let t0 = hourBlockStart(start, step); t0 < end; ) {
+      const d = new Date(t0);
+      d.setHours(d.getHours() + step);
+      const t1 = d.getTime();
+      const from = Math.max(t0, start);
+      const to = Math.min(t1, end);
+      for (const [a, b] of from < edge && edge < to ? [[from, edge], [edge, to]] : [[from, to]]) {
+        if (b > a && keep(a)) blocks.push(blockOf(src, t0, a, b, prev));
+      }
+      t0 = t1;
+    }
+  };
+  const loopStart = cal.loop && cal.loop.side === "start";
+  walk(cells, weekStart, m.w.resetsAt, false, (a) => !loopStart || a < cal.ce);
+  if (loopStart) walk(prevHoursUsage(m).cells, cal.cs, weekStart, true, () => true);
   const max = Math.max(...blocks.map((b) => b.v), 0.0001);
   // Each hour takes the color of its day's level, as the day's card under it (Free when the day is not rated)
   const dayLevel = new Map((m.week || []).map((d) => [dayKey(d.ms), d.level]));
@@ -83,18 +117,23 @@ function drawHours() {
   box.replaceChildren(
     ...blocks.map((b) => {
       const c = node("i", "hc");
-      const from = Math.max(b.t0, weekStart);
-      const to = Math.min(b.t0 + step * HOUR, axisEnd);
-      c.style.left = `${(((from - axisStart) / axisLen) * 100).toFixed(3)}%`;
-      c.style.width = `${(((to - from) / axisLen) * 100).toFixed(3)}%`;
-      const hour = new Date(b.t0).getHours();
-      if (hour % 6 === 0 && b.t0 > weekStart) c.classList.add(hour === 0 ? "t0" : "t6");
+      place(c, b.from, b.to);
+      const hour = new Date(b.from).getHours();
+      if (hour % 6 === 0 && b.from === b.t0 && pos(b.from) > 1e-6) c.classList.add(hour === 0 ? "t0" : "t6");
+      // Another week's dates: last week's own hours, or this week's that wrapped into the loop
+      if (b.prev || b.from < cal.cs || b.from >= cal.ce) c.classList.add("ow");
       if (b.t0 > m.now) c.classList.add("fut");
-      if (b.t0 === nowBlock) c.classList.add("nowh");
+      if (b.t0 === nowBlock && !b.prev) c.classList.add("nowh");
       // The day is the column right under it, so the tip only gives the hour: "14:00 · 2%"
       const when = fmtTime(b.t0);
       const shown = b.v >= 0.05 ? Math.round(b.v * 10) / 10 : 0;
-      if (lockedAt((from + to) / 2)) {
+      if (b.prev) {
+        if (shown > 0) {
+          c.classList.add(b.exact ? "m" : "e", "pw");
+          c.style.setProperty("--a", (0.18 + 0.82 * (b.v / max)).toFixed(2));
+        }
+        setTip(c, "plain", shown > 0 ? t("hrs.tipPrev", { when, pct: fmtNum(shown, 0, 1) }) : t("hrs.tipPrevNone", { when }));
+      } else if (lockedAt((b.from + b.to) / 2)) {
         c.classList.add("lk");
         setTip(c, "plain", t("hrs.tipLocked", { when }));
       } else if (shown > 0) {
@@ -111,18 +150,20 @@ function drawHours() {
       return c;
     })
   );
-  // Active hours (Settings > Plan): a thin bar along the bottom of the strip, over the whole week, future included
+  // Active hours (Settings > Plan): a thin bar along the bottom of the strip, over the whole calendar week
   const a = activeHours();
   if (a) {
     const tip = t("hrs.active", { from: `${pad(a.start)}:00`, to: `${pad(a.end)}:00` });
-    for (let day = startOfDay(axisStart); day < axisEnd; day = startOfDay(day + DAY + 2 * HOUR)) {
-      for (const [s0, s1] of activeSpans(day, a)) {
-        const from = Math.max(s0, weekStart);
-        const to = Math.min(s1, axisEnd);
+    for (let k = 0; k < 7; k++) {
+      for (const [s0, s1] of activeSpans(cal.days[k].ms, a)) {
+        const from = Math.max(s0, cal.cs);
+        const to = Math.min(s1, cal.ce);
         if (to <= from) continue;
         const bar = node("i", "hact");
-        bar.style.left = `${(((from - axisStart) / axisLen) * 100).toFixed(3)}%`;
-        bar.style.width = `${(((to - from) / axisLen) * 100).toFixed(3)}%`;
+        const x0 = calPos(from, cal.cs, cal.turn);
+        const x1 = to >= cal.ce ? 7 : calPos(to, cal.cs, cal.turn);
+        bar.style.left = `${((x0 / 7) * 100).toFixed(3)}%`;
+        bar.style.width = `${(((x1 - x0) / 7) * 100).toFixed(3)}%`;
         setTip(bar, "plain", tip);
         box.appendChild(bar);
       }

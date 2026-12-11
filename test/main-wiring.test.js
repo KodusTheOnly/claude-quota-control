@@ -296,6 +296,16 @@ test("the global shortcut registers, changes, refuses bad keys and turns off", a
   assert.deepEqual(await app.ipc.handle["shortcut-status"](), { state: "off", keys: null });
 });
 
+test("the week start is one of its choices, and Windows' first day comes as a day or nothing", async (t) => {
+  const app = await loadMain(t, { settings: CONNECTED });
+  assert.equal((await app.ipc.handle["set-settings"]({}, { weekStart: "mon" })).weekStart, "mon");
+  assert.equal((await app.ipc.handle["set-settings"]({}, { weekStart: "sun" })).weekStart, "sun");
+  assert.equal((await app.ipc.handle["set-settings"]({}, { weekStart: "tuesday" })).weekStart, "auto", "not a choice: Match Windows");
+  const day = await app.ipc.handle["os-first-day"]();
+  assert.ok(day === null || (Number.isInteger(day) && day >= 0 && day <= 6), `a day or nothing: ${day}`);
+  assert.equal(await app.ipc.handle["os-first-day"](), day, "read once");
+});
+
 test("automatic reading: the choice is checked, saved and timed, and an old switch still works", async (t) => {
   const app = await loadMain(t, { settings: CONNECTED });
   assert.deepEqual(await app.ipc.handle["auto-read-state"](), { every: 0, minutes: null, since: null, nextAt: null, paused: null, pauseUntil: null, log: [] }, "off by default");
@@ -457,12 +467,12 @@ const FULL = {
   weights: [1, 1, 2, 0.5, 1, 0, 1],
   activeHours: { start: 9, end: 1 },
   extra: { currency: "USD", symbol: "$", balance: 15.8, spent: 4.2, limit: 20, autoReload: false, at: T0 },
-  language: "pt-BR", theme: "light", screens: "amber", motion: "subtle", showExtra: false, miniWindow: false, codeLogs: false,
+  language: "pt-BR", theme: "light", screens: "amber", motion: "subtle", weekStart: "mon", showExtra: false, miniWindow: false, codeLogs: false,
   shortcutOn: true, shortcutKeys: "Ctrl+Alt+Y", fiveHourThreshold: 80, remindEvery: 4,
   notifyAll: true, notifyLevel: false, notifyResets: true, notifySpikes: false, notifyExtra: true,
   reserve: 10, reserveRelease: 24, autoWeights: true,
 };
-const EXPORTED_KEYS = ["manual", "readings", "sessions", "weights", "activeHours", "extra", "language", "theme", "screens", "motion", "showExtra", "miniWindow", "codeLogs", "shortcutOn", "shortcutKeys", "fiveHourThreshold", "remindEvery", "notifyAll", "notifyLevel", "notifyResets", "notifySpikes", "notifyExtra", "reserve", "reserveRelease", "autoWeights"];
+const EXPORTED_KEYS = ["manual", "readings", "sessions", "weights", "activeHours", "extra", "language", "theme", "screens", "motion", "weekStart", "showExtra", "miniWindow", "codeLogs", "shortcutOn", "shortcutKeys", "fiveHourThreshold", "remindEvery", "notifyAll", "notifyLevel", "notifyResets", "notifySpikes", "notifyExtra", "reserve", "reserveRelease", "autoWeights"];
 const backups = (dir) => (fs.existsSync(path.join(dir, "backups")) ? fs.readdirSync(path.join(dir, "backups")).sort() : []);
 const readBackup = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, "backups", name), "utf8"));
 const tmpFile = (t, name) => {

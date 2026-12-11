@@ -13,7 +13,7 @@ async function ingestAuto(data) {
       const list = (state.settings && state.settings.readings) || [];
       const last = list[list.length - 1];
       if (last && r.at <= (last.to || last.at)) continue;
-      const point = { weekly: r.w, session: Number.isFinite(r.s) ? r.s : null, sessionResetsAt: Number.isFinite(r.sr) ? r.sr : null };
+      const point = { weekly: r.w, session: Number.isFinite(r.s) ? r.s : null, sessionResetsAt: Number.isFinite(r.sr) ? r.sr : null, weeklyResetsAt: Number.isFinite(r.wr) ? r.wr : null };
       await logReading({ at: r.at, ...point });
       if (Number.isFinite(r.to) && r.to > r.at) await logReading({ at: r.to, ...point });
     }
@@ -22,6 +22,7 @@ async function ingestAuto(data) {
       weekly: data.weekly.used,
       session: data.fiveHour ? data.fiveHour.used : null,
       sessionResetsAt: data.fiveHour ? data.fiveHour.resetsAt : null,
+      weeklyResetsAt: data.weekly.resetsAt,
     });
   }
 }
@@ -38,7 +39,10 @@ async function showSettingsRecovery() {
 
 async function init() {
   if (!api) return;
+  // Asked first, read while the settings load: the week chart's first drawing already starts on the right day
+  const firstDay = api.osFirstDay ? api.osFirstDay().catch(() => null) : null;
   state.settings = await api.getSettings();
+  state.osFirstDay = await firstDay;
   applyLanguage();
   applyTheme();
   await backfillSessions();

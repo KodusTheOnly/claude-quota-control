@@ -98,20 +98,6 @@ test("the pace chart is measured in days from the midnight that starts the plan"
   assert.equal(s.todayIdx, 2);
 });
 
-test("the chart's axis starts at the reset, but keeps at least 16 hours for the first day", () => {
-  // Reset at 08:00: the axis starts right at the reset, nothing before it takes room
-  const s = run(reading(), "paceSeries(__m)");
-  assert.ok(Math.abs(s.a0 - s.s0) < 1e-9);
-  // Reset at 11:00: the axis starts at 08:00 that day, and the hours up to the reset stay on it (shaded)
-  const sb = load(at(2026, 10, 30, 20));
-  assert.equal(vm.runInContext(`chartAxisStart(${at(2026, 10, 28, 11)})`, sb), at(2026, 10, 28, 8));
-  // Reset at 15:00: that weekday has more hours at the end of the week, so it is the last column (weekOrigin) and the
-  // hours after the reset are a narrow stretch: the axis starts right at the reset
-  assert.equal(vm.runInContext(`chartAxisStart(${at(2026, 10, 28, 15)})`, sb), at(2026, 10, 28, 15));
-  // Reset at midnight: the first day is whole
-  assert.equal(vm.runInContext(`chartAxisStart(${at(2026, 10, 28)})`, sb), at(2026, 10, 28));
-});
-
 test("the daily limits are one flat step per day: past days as recorded, today's limit, then the day cards' numbers", () => {
   const { s, m } = run(reading(), "({ s: paceSeries(__m), m: { limit: __m.limit, ends: dayEnds(__m), used: __m.w.used } })");
   // Each step covers one day's column, from the reset to the next one, with no gap and no overlap

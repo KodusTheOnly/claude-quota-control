@@ -55,6 +55,7 @@
       "usage-json.js",
       "usage-listener.js",
       "refresh-policy.js",
+      "week-start.js",
       "updater.js",
       "renderer/**",
       "collector/**",

@@ -60,6 +60,7 @@ html { font-size: 16px; }
   --crt-cell-mark: rgba(255, 255, 255, .16); /* the 6 a.m. mark on the HRS strip */
   --crt-shade: rgba(0, 0, 0, .35); /* the part of the chart before the week started */
   --crt-band: rgba(255, 255, 255, .03); /* every other day on the chart */
+  --crt-prev: #B07A45; /* last week's line on the chart, before the reset that began this week */
   --num-flash: #FFFFFF; --num-halo: rgba(228, 239, 230, .75); /* a number that a new reading changed, for a moment */
 
   /* Room the native window buttons take in the top-right corner (Electron's title bar overlay).
@@ -150,6 +151,7 @@ html[data-screens="paper"]:not([data-theme="dark"]) {
   --crt-cell-mark: rgba(0, 0, 0, .22);
   --crt-shade: rgba(90, 80, 60, .14);
   --crt-band: rgba(90, 80, 60, .04);
+  --crt-prev: #8A5626;
   --stale-fade: 1; /* the paper inks sit near 5:1: old data loses color only, any fade takes them under 4.5:1 */
   --num-flash: #1F3FA6; --num-halo: transparent; /* paper does not glow: the number flashes in the accent */
   --well-lo: rgba(0, 0, 0, .18);
